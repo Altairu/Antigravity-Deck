@@ -5,9 +5,17 @@ import {
   AgentStatus,
   DEFAULT_AVAILABLE_MODELS,
   DEFAULT_MODEL,
+  DEFAULT_ORCHESTRATOR_CONFIG,
+  formatQuestionAnswerForAgent,
+  OrchestratorConfig,
   parseAntigravityModelId,
-  ReasoningEffort
+  PendingQuestion,
+  QuestionAnswerItem,
+  ReasoningEffort,
+  resolveOrchestratorPresetModelName,
+  SlashCommandItem
 } from "../config/antigravity-bindings";
+import { BUILTIN_SLASH_COMMANDS } from "../config/slash-commands";
 import {
   ArtifactDocument,
   ConversationMessage,
@@ -29,6 +37,9 @@ export interface AgentSession {
   model_name: string;
   auto_approve: boolean;
   antigravity_turbo: boolean;
+  orchestrator_config: OrchestratorConfig;
+  pending_question: PendingQuestion | null;
+  slash_commands: SlashCommandItem[];
   updated_at: string;
 }
 
@@ -47,6 +58,7 @@ export class SessionStore extends EventEmitter {
   private session: AgentSession;
   private conversationId?: string;
   private pendingApproval: PendingApprovalEntry | null = null;
+  private pendingQuestionEntry: PendingApprovalEntry | null = null;
   private simulationTimers: NodeJS.Timeout[] = [];
   private simulationGeneration = 0;
   private readonly availableModels: string[] = [...DEFAULT_AVAILABLE_MODELS];
@@ -67,6 +79,9 @@ export class SessionStore extends EventEmitter {
       model_name: DEFAULT_MODEL,
       auto_approve: false,
       antigravity_turbo: false,
+      orchestrator_config: { ...DEFAULT_ORCHESTRATOR_CONFIG },
+      pending_question: null,
+      slash_commands: [...BUILTIN_SLASH_COMMANDS],
       updated_at: new Date().toISOString()
     };
   }
@@ -101,6 +116,38 @@ export class SessionStore extends EventEmitter {
 
   public hasPendingApproval(): boolean {
     return this.pendingApproval !== null;
+  }
+
+  public hasPendingQuestion(): boolean {
+    return this.pendingQuestionEntry !== null;
+  }
+
+  public setOrchestratorConfig(
+    config: OrchestratorConfig,
+    activateOrchestrator = true
+  ): AgentSession {
+    const normalizedPlanner = parseAntigravityModelId(config.planner_model).modelName;
+    const normalizedExecutor = parseAntigravityModelId(config.executor_model).modelName;
+    const nextConfig: OrchestratorConfig = {
+      planner_model: normalizedPlanner,
+      planner_effort: config.planner_effort,
+      executor_model: normalizedExecutor,
+      executor_effort: config.executor_effort
+    };
+    const nextModelName = activateOrchestrator
+      ? resolveOrchestratorPresetModelName(normalizedPlanner)
+      : this.session.model_name;
+
+    return this.updateState({
+      orchestrator_config: nextConfig,
+      ...(activateOrchestrator ? { model_name: nextModelName } : {})
+    });
+  }
+
+  public setSlashCommands(commands: SlashCommandItem[]): AgentSession {
+    return this.updateState({
+      slash_commands: [...commands]
+    });
   }
 
   public setMobileAutoApprove(enabled: boolean): void {
@@ -271,6 +318,77 @@ export class SessionStore extends EventEmitter {
     entry.resolve(fallback);
   }
 
+  // スマホ側からの選択式質問回答の待機 Promise を登録する
+  public requestQuestion(
+    question: PendingQuestion,
+    timeoutMs = 290000,
+    title?: string,
+    modelName?: string
+  ): Promise<ApprovalDecision> {
+    this.clearPendingQuestion({ decision: "allow" });
+
+    this.updateState({
+      ...(title ? { title } : {}),
+      ...(modelName ? { model_name: modelName } : {}),
+      status: "waiting_question",
+      approval_preview: null,
+      pending_question: question
+    });
+
+    return new Promise<ApprovalDecision>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingQuestionEntry = null;
+        this.updateState({
+          status: "thinking",
+          pending_question: null
+        });
+        resolve({ decision: "allow" });
+      }, timeoutMs);
+
+      this.pendingQuestionEntry = { resolve, timer, isSimulation: false };
+    });
+  }
+
+  // スマホ側からの回答または「PCで回答」操作で待機中の ask_question Hook を解決する
+  public resolveQuestion(answers: QuestionAnswerItem[], dismissToPc: boolean): boolean {
+    const entry = this.pendingQuestionEntry;
+    if (entry) {
+      clearTimeout(entry.timer);
+      this.pendingQuestionEntry = null;
+      this.updateState({
+        status: "thinking",
+        pending_question: null
+      });
+      if (dismissToPc) {
+        entry.resolve({ decision: "allow" });
+      } else {
+        const reason = formatQuestionAnswerForAgent(answers, true);
+        entry.resolve({ decision: "deny", reason });
+      }
+      return true;
+    }
+
+    if (this.session.pending_question || this.session.status === "waiting_question") {
+      this.updateState({
+        status: "thinking",
+        pending_question: null
+      });
+      return true;
+    }
+
+    return false;
+  }
+
+  private clearPendingQuestion(fallback: ApprovalDecision): void {
+    const entry = this.pendingQuestionEntry;
+    if (!entry) {
+      return;
+    }
+    clearTimeout(entry.timer);
+    this.pendingQuestionEntry = null;
+    entry.resolve(fallback);
+  }
+
   private clearSimulationTimers(): void {
     this.simulationGeneration += 1;
     for (const timer of this.simulationTimers) {
@@ -407,5 +525,6 @@ export class SessionStore extends EventEmitter {
   public dispose(): void {
     this.clearSimulationTimers();
     this.clearPendingApproval({ decision: "ask" });
+    this.clearPendingQuestion({ decision: "allow" });
   }
 }

@@ -9,11 +9,15 @@ exports.extractConversationHistoryFromJsonl = extractConversationHistoryFromJson
 exports.findLatestConversationId = findLatestConversationId;
 exports.readLatestAgentResponse = readLatestAgentResponse;
 exports.readConversationHistory = readConversationHistory;
+exports.extractTranscriptArtifactsFromJsonl = extractTranscriptArtifactsFromJsonl;
+exports.extractPendingQuestionFromJsonl = extractPendingQuestionFromJsonl;
+exports.readPendingQuestion = readPendingQuestion;
 exports.readConversationArtifacts = readConversationArtifacts;
 exports.listConversations = listConversations;
 const node_fs_1 = require("node:fs");
 const node_os_1 = __importDefault(require("node:os"));
 const node_path_1 = __importDefault(require("node:path"));
+const antigravity_bindings_1 = require("../config/antigravity-bindings");
 const MAX_RESPONSE_LENGTH = 8000;
 const MAX_HISTORY_MESSAGE_LENGTH = 6000;
 const MAX_ARTIFACT_LENGTH = 16000;
@@ -230,7 +234,248 @@ function artifactSortWeight(fileName) {
         return 2;
     return 10;
 }
-// 会話ディレクトリ直下の Markdown アーティファクト一覧を取得する
+const SCRATCH_TEXT_EXTENSIONS = new Set([
+    ".md",
+    ".txt",
+    ".json",
+    ".py",
+    ".ts",
+    ".js",
+    ".kt",
+    ".sh",
+    ".yaml",
+    ".yml",
+    ".sql",
+    ".html",
+    ".css"
+]);
+const MAX_SCRATCH_FILE_BYTES = 32 * 1024;
+const MAX_SCRATCH_FILES = 5;
+const FILE_MODIFICATION_TOOLS = new Set([
+    "write_file",
+    "edit_file",
+    "replace_file_content",
+    "multi_replace_file_content"
+]);
+// トランスクリプト JSONL 内の計画・ステップ・ファイル編集・質問のツール呼び出しから成果物を生成する
+function extractTranscriptArtifactsFromJsonl(rawText) {
+    const lines = rawText.split(/\r?\n/);
+    let latestPlan = null;
+    let latestSteps = null;
+    const changedFilesMap = new Map();
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) {
+            continue;
+        }
+        let entry;
+        try {
+            entry = JSON.parse(line);
+        }
+        catch {
+            continue;
+        }
+        const createdAt = typeof entry.created_at === "string" && entry.created_at.trim()
+            ? entry.created_at.trim()
+            : undefined;
+        for (const tc of entry.tool_calls || []) {
+            const toolName = tc.name || "";
+            const args = tc.args || {};
+            if (toolName === "exit_plan_mode" && typeof args.plan === "string" && args.plan.trim()) {
+                latestPlan = {
+                    content: truncateText(args.plan.trim(), MAX_ARTIFACT_LENGTH),
+                    updatedAt: createdAt
+                };
+            }
+            else if (toolName === "update_steps" && args.steps !== undefined) {
+                let parsedSteps = args.steps;
+                if (typeof parsedSteps === "string") {
+                    try {
+                        parsedSteps = JSON.parse(parsedSteps);
+                    }
+                    catch {
+                        parsedSteps = null;
+                    }
+                }
+                if (Array.isArray(parsedSteps) && parsedSteps.length > 0) {
+                    const normalized = parsedSteps
+                        .filter((s) => Boolean(s && typeof s === "object"))
+                        .map((s) => ({
+                        title: typeof s.title === "string" ? s.title.trim() : "",
+                        status: typeof s.status === "string" ? s.status.trim().toLowerCase() : "pending"
+                    }))
+                        .filter((s) => s.title.length > 0);
+                    if (normalized.length > 0) {
+                        latestSteps = { steps: normalized, updatedAt: createdAt };
+                    }
+                }
+            }
+            else if (FILE_MODIFICATION_TOOLS.has(toolName)) {
+                const filePath = String(args.Path || args.TargetFile || args.path || "").trim();
+                if (filePath) {
+                    changedFilesMap.set(filePath, { path: filePath, tool: toolName, updatedAt: createdAt });
+                }
+            }
+        }
+    }
+    const artifacts = [];
+    if (latestPlan) {
+        artifacts.push({
+            name: "implementation_plan.md",
+            title: "実施計画 (Plan)",
+            content: latestPlan.content,
+            ...(latestPlan.updatedAt ? { updated_at: latestPlan.updatedAt } : {})
+        });
+    }
+    if (latestSteps) {
+        const doneCount = latestSteps.steps.filter((s) => s.status === "done").length;
+        const totalCount = latestSteps.steps.length;
+        const linesOut = [
+            "# タスク進行状況",
+            "",
+            ...latestSteps.steps.map((s) => {
+                const mark = s.status === "done"
+                    ? "[x]"
+                    : s.status === "in_progress"
+                        ? "[/]"
+                        : s.status === "skipped" || s.status === "failed"
+                            ? "[-]"
+                            : "[ ]";
+                return `- ${mark} ${s.title}`;
+            })
+        ];
+        artifacts.push({
+            name: "task.md",
+            title: "タスク進行状況",
+            content: linesOut.join("\n"),
+            summary: `完了 ${doneCount}/${totalCount} 件`,
+            ...(latestSteps.updatedAt ? { updated_at: latestSteps.updatedAt } : {})
+        });
+    }
+    if (changedFilesMap.size > 0) {
+        const entries = [...changedFilesMap.values()];
+        const latestUpdatedAt = entries[entries.length - 1]?.updatedAt;
+        const linesOut = [
+            "# 変更ファイル一覧",
+            "",
+            ...entries.map((item) => `* \`${item.path}\` (${item.tool})`)
+        ];
+        artifacts.push({
+            name: "changed_files.md",
+            title: "変更ファイル一覧",
+            content: truncateText(linesOut.join("\n"), MAX_ARTIFACT_LENGTH),
+            summary: `編集・作成された ${entries.length} 件のファイル`,
+            ...(latestUpdatedAt ? { updated_at: latestUpdatedAt } : {})
+        });
+    }
+    return artifacts;
+}
+// トランスクリプト末尾から未回答の ask_question ツール呼び出しを検出する
+function extractPendingQuestionFromJsonl(rawText) {
+    const lines = rawText.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i]?.trim();
+        if (!line) {
+            continue;
+        }
+        let entry;
+        try {
+            entry = JSON.parse(line);
+        }
+        catch {
+            continue;
+        }
+        if (entry.type === "USER_INPUT" || entry.type === "GENERIC") {
+            return null;
+        }
+        const askCall = [...(entry.tool_calls || [])]
+            .reverse()
+            .find((tc) => tc.name === "ask_question");
+        if (askCall) {
+            const questions = (0, antigravity_bindings_1.parseAskQuestionArgs)(askCall.args);
+            if (questions.length === 0) {
+                return null;
+            }
+            const createdAt = typeof entry.created_at === "string" && entry.created_at.trim()
+                ? entry.created_at.trim()
+                : undefined;
+            const stepSuffix = typeof entry.step_index === "number" ? String(entry.step_index) : "latest";
+            return {
+                id: `q-${stepSuffix}`,
+                questions,
+                ...(createdAt ? { created_at: createdAt } : {})
+            };
+        }
+    }
+    return null;
+}
+async function readPendingQuestion(conversationId, brainRootDir) {
+    const resolvedId = isSafeConversationId(conversationId)
+        ? conversationId
+        : await findLatestConversationId(brainRootDir);
+    if (!isSafeConversationId(resolvedId)) {
+        return null;
+    }
+    const rootDir = resolveBrainRoot(brainRootDir);
+    const logsDir = node_path_1.default.join(rootDir, resolvedId, ".system_generated", "logs");
+    for (const fileName of ["transcript_full.jsonl", "transcript.jsonl"]) {
+        try {
+            const raw = await node_fs_1.promises.readFile(node_path_1.default.join(logsDir, fileName), "utf8");
+            return extractPendingQuestionFromJsonl(raw);
+        }
+        catch {
+            // 次の候補を試す
+        }
+    }
+    return null;
+}
+async function readTranscriptRawForConversation(convDir) {
+    const logsDir = node_path_1.default.join(convDir, ".system_generated", "logs");
+    for (const fileName of ["transcript_full.jsonl", "transcript.jsonl"]) {
+        try {
+            return await node_fs_1.promises.readFile(node_path_1.default.join(logsDir, fileName), "utf8");
+        }
+        catch {
+            // 次の候補を試す
+        }
+    }
+    return null;
+}
+async function listEligibleScratchFiles(convDir) {
+    const scratchDir = node_path_1.default.join(convDir, "scratch");
+    let entries;
+    try {
+        entries = await node_fs_1.promises.readdir(scratchDir, { withFileTypes: true });
+    }
+    catch {
+        return [];
+    }
+    const candidates = [];
+    for (const entry of entries) {
+        if (!entry.isFile()) {
+            continue;
+        }
+        const ext = node_path_1.default.extname(entry.name).toLowerCase();
+        if (!SCRATCH_TEXT_EXTENSIONS.has(ext)) {
+            continue;
+        }
+        const fullPath = node_path_1.default.join(scratchDir, entry.name);
+        try {
+            const stat = await node_fs_1.promises.stat(fullPath);
+            if (stat.size > 0 && stat.size <= MAX_SCRATCH_FILE_BYTES) {
+                candidates.push({ name: entry.name, fullPath, mtimeMs: stat.mtimeMs });
+            }
+        }
+        catch {
+            // stat 失敗は無視する
+        }
+    }
+    return candidates
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
+        .slice(0, MAX_SCRATCH_FILES)
+        .map(({ name, fullPath }) => ({ name, fullPath }));
+}
+// 会話ディレクトリ直下の Markdown、トランスクリプト由来、および scratch のアーティファクトを取得する
 async function readConversationArtifacts(conversationId, brainRootDir) {
     const resolvedId = isSafeConversationId(conversationId)
         ? conversationId
@@ -245,7 +490,7 @@ async function readConversationArtifacts(conversationId, brainRootDir) {
         entries = await node_fs_1.promises.readdir(convDir, { withFileTypes: true });
     }
     catch {
-        return [];
+        entries = [];
     }
     const mdEntries = entries
         .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"))
@@ -254,6 +499,7 @@ async function readConversationArtifacts(conversationId, brainRootDir) {
         return weightDiff !== 0 ? weightDiff : a.name.localeCompare(b.name);
     });
     const artifacts = [];
+    const existingNames = new Set();
     for (const entry of mdEntries) {
         const filePath = node_path_1.default.join(convDir, entry.name);
         try {
@@ -287,9 +533,48 @@ async function readConversationArtifacts(conversationId, brainRootDir) {
                 ...(summary ? { summary } : {}),
                 updated_at: updatedAt
             });
+            existingNames.add(entry.name.toLowerCase());
         }
         catch {
             // 読み取れないファイルは無視する
+        }
+    }
+    // 直下 .md に存在しない項目をトランスクリプトログから補完する
+    const rawTranscript = await readTranscriptRawForConversation(convDir);
+    if (rawTranscript) {
+        const derived = extractTranscriptArtifactsFromJsonl(rawTranscript);
+        for (const item of derived) {
+            if (!existingNames.has(item.name.toLowerCase())) {
+                artifacts.push(item);
+                existingNames.add(item.name.toLowerCase());
+            }
+        }
+    }
+    // scratch ディレクトリ内のテキストファイルを読み込む
+    const scratchFiles = await listEligibleScratchFiles(convDir);
+    for (const file of scratchFiles) {
+        try {
+            const [rawContent, fileStat] = await Promise.all([
+                node_fs_1.promises.readFile(file.fullPath, "utf8"),
+                node_fs_1.promises.stat(file.fullPath)
+            ]);
+            const trimmed = rawContent.trim();
+            if (!trimmed) {
+                continue;
+            }
+            const ext = node_path_1.default.extname(file.name).toLowerCase();
+            const body = ext === ".md"
+                ? truncateText(trimmed, MAX_ARTIFACT_LENGTH)
+                : truncateText(`\`\`\`${ext.slice(1)}\n${trimmed}\n\`\`\``, MAX_ARTIFACT_LENGTH);
+            artifacts.push({
+                name: `scratch/${file.name}`,
+                title: file.name,
+                content: body,
+                updated_at: fileStat.mtime.toISOString()
+            });
+        }
+        catch {
+            // 読み取れない scratch ファイルは無視する
         }
     }
     return artifacts;
@@ -366,6 +651,8 @@ async function listConversations(brainRootDir, maxSessions = 20) {
     for (const candidate of topCandidates) {
         let messageCount = 0;
         let derivedTitle = "";
+        let derivedArtifactCount = 0;
+        const directMdLower = new Set(candidate.mdFileNames.map((n) => n.toLowerCase()));
         if (candidate.transcriptPath) {
             try {
                 const rawTranscript = await node_fs_1.promises.readFile(candidate.transcriptPath, "utf8");
@@ -375,11 +662,14 @@ async function listConversations(brainRootDir, maxSessions = 20) {
                 if (latestUserMsg) {
                     derivedTitle = truncateText(latestUserMsg.content.replace(/\s+/g, " ").trim(), 48);
                 }
+                const derived = extractTranscriptArtifactsFromJsonl(rawTranscript);
+                derivedArtifactCount = derived.filter((item) => !directMdLower.has(item.name.toLowerCase())).length;
             }
             catch {
                 // トランスクリプト読み取り失敗時はフォールバックタイトルを使う
             }
         }
+        const scratchFiles = await listEligibleScratchFiles(candidate.convDir);
         if (!derivedTitle && candidate.mdFileNames.length > 0) {
             const sortedMd = [...candidate.mdFileNames].sort((a, b) => {
                 const diff = artifactSortWeight(a) - artifactSortWeight(b);
@@ -403,7 +693,7 @@ async function listConversations(brainRootDir, maxSessions = 20) {
                 ? { updated_at: new Date(candidate.latestMtimeMs).toISOString() }
                 : {}),
             message_count: messageCount,
-            artifact_count: candidate.mdFileNames.length
+            artifact_count: candidate.mdFileNames.length + derivedArtifactCount + scratchFiles.length
         });
     }
     return summaries;

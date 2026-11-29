@@ -223,4 +223,103 @@ class ProtocolModelsTest {
         assertEquals("select_conversation", cmd.getString("type"))
         assertEquals("conv-2", cmd.getString("conversation_id"))
     }
+
+    @Test
+    fun decodeAndEncode_orchestratorQuestionAndSlashCommands() {
+        val raw = """
+            {
+              "type": "state_sync",
+              "timestamp": "2026-11-29T12:00:00.000Z",
+              "title": "質問待機テスト",
+              "status": "waiting_question",
+              "approval_preview": null,
+              "reasoning_effort": "high",
+              "model_name": "Orchestrator (Neon)",
+              "orchestrator_config": {
+                "planner_model": "Gemini 4 Carbon",
+                "planner_effort": "high",
+                "executor_model": "Gemini 4 Hydrogen",
+                "executor_effort": "medium"
+              },
+              "pending_question": {
+                "id": "call-q-1",
+                "questions": [
+                  {
+                    "question": "実装方式を選んでください",
+                    "options": ["(Recommended) 方式A", "方式B"],
+                    "is_multi_select": true
+                  }
+                ],
+                "created_at": "2026-11-29T12:00:00Z"
+              },
+              "slash_commands": [
+                {
+                  "command": "/plan",
+                  "description": "実装計画を作成する",
+                  "category": "builtin",
+                  "expects_args": true
+                },
+                {
+                  "command": "/deploy",
+                  "description": "デプロイする",
+                  "category": "workflow"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val event = ProtocolCodec.decodeServerEvent(raw) as? ServerEvent.StateSync
+        assertNotNull(event)
+        val session = event!!.session
+        assertEquals(AgentStatus.WAITING_QUESTION, session.status)
+        assertEquals("Gemini 4 Carbon", session.orchestratorConfig.plannerModel)
+        assertEquals(ReasoningEffort.HIGH, session.orchestratorConfig.plannerEffort)
+        assertEquals("Gemini 4 Hydrogen", session.orchestratorConfig.executorModel)
+        assertEquals(ReasoningEffort.MEDIUM, session.orchestratorConfig.executorEffort)
+
+        assertNotNull(session.pendingQuestion)
+        assertEquals("call-q-1", session.pendingQuestion!!.id)
+        assertEquals(1, session.pendingQuestion!!.questions.size)
+        assertEquals(true, session.pendingQuestion!!.questions[0].isMultiSelect)
+        assertEquals(2, session.pendingQuestion!!.questions[0].options.size)
+
+        assertEquals(2, session.slashCommands.size)
+        assertEquals("/plan", session.slashCommands[0].command)
+        assertEquals(SlashCommandCategory.WORKFLOW, session.slashCommands[1].category)
+
+        val orchCmd = JSONObject(
+            ProtocolCodec.commandSetOrchestratorConfig(
+                OrchestratorConfig(
+                    plannerModel = "Gemini 4 Neon",
+                    plannerEffort = ReasoningEffort.XHIGH,
+                    executorModel = "Claude Sonnet 5.5",
+                    executorEffort = ReasoningEffort.MEDIUM
+                ),
+                activateOrchestrator = true
+            )
+        )
+        assertEquals("set_orchestrator_config", orchCmd.getString("type"))
+        assertEquals("Gemini 4 Neon", orchCmd.getString("planner_model"))
+        assertEquals("xhigh", orchCmd.getString("planner_effort"))
+        assertEquals("Claude Sonnet 5.5", orchCmd.getString("executor_model"))
+        assertEquals(true, orchCmd.getBoolean("activate_orchestrator"))
+
+        val answerCmd = JSONObject(
+            ProtocolCodec.commandAnswerQuestion(
+                questionId = "call-q-1",
+                answers = listOf(
+                    QuestionAnswerSubmission(
+                        question = "実装方式を選んでください",
+                        selectedOptions = listOf("(Recommended) 方式A"),
+                        customText = "テストも追加"
+                    )
+                ),
+                dismissToPc = false
+            )
+        )
+        assertEquals("answer_question", answerCmd.getString("type"))
+        assertEquals("call-q-1", answerCmd.getString("question_id"))
+        assertEquals(false, answerCmd.getBoolean("dismiss_to_pc"))
+        assertEquals(1, answerCmd.getJSONArray("answers").length())
+    }
 }

@@ -11,6 +11,7 @@ enum class AgentStatus(val wireValue: String, val label: String) {
     IDLE("idle", "待機"),
     THINKING("thinking", "思考中"),
     WAITING_APPROVAL("waiting_approval", "承認待ち"),
+    WAITING_QUESTION("waiting_question", "質問待ち"),
     DONE("done", "完了"),
     ERROR("error", "エラー");
 
@@ -72,6 +73,55 @@ data class ArtifactDocument(
     val updatedAt: String? = null
 )
 
+// Orchestrator モードの Planner と Executor の設定モデル
+data class OrchestratorConfig(
+    val plannerModel: String = "Gemini 4 Neon",
+    val plannerEffort: ReasoningEffort = ReasoningEffort.MEDIUM,
+    val executorModel: String = "Gemini 4 Hydrogen",
+    val executorEffort: ReasoningEffort = ReasoningEffort.MEDIUM
+)
+
+// ask_question ツールによる単一の選択式質問エントリ
+data class QuestionEntry(
+    val question: String,
+    val options: List<String>,
+    val isMultiSelect: Boolean = false
+)
+
+// 応答待ちの選択式質問セット
+data class PendingQuestion(
+    val id: String,
+    val questions: List<QuestionEntry>,
+    val createdAt: String? = null
+)
+
+// スマホから送信する質問回答エントリ
+data class QuestionAnswerSubmission(
+    val question: String,
+    val selectedOptions: List<String>,
+    val customText: String? = null
+)
+
+// スラッシュコマンド一覧の項目
+enum class SlashCommandCategory(val wireValue: String) {
+    BUILTIN("builtin"),
+    WORKFLOW("workflow"),
+    SKILL("skill");
+
+    companion object {
+        fun parse(raw: String?): SlashCommandCategory {
+            return entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) } ?: BUILTIN
+        }
+    }
+}
+
+data class SlashCommandItem(
+    val command: String,
+    val description: String,
+    val category: SlashCommandCategory = SlashCommandCategory.BUILTIN,
+    val expectsArgs: Boolean = true
+)
+
 // 単一エージェントの状態モデル
 data class AgentSession(
     val title: String,
@@ -86,7 +136,10 @@ data class AgentSession(
     val conversations: List<ConversationSummary> = emptyList(),
     val artifacts: List<ArtifactDocument> = emptyList(),
     val autoApprove: Boolean = false,
-    val antigravityTurbo: Boolean = false
+    val antigravityTurbo: Boolean = false,
+    val orchestratorConfig: OrchestratorConfig = OrchestratorConfig(),
+    val pendingQuestion: PendingQuestion? = null,
+    val slashCommands: List<SlashCommandItem> = emptyList()
 ) {
     companion object {
         const val DEFAULT_MODEL = "Gemini 4 Hydrogen"
@@ -100,12 +153,16 @@ data class AgentSession(
         )
 
         val DEFAULT_AVAILABLE_MODELS = listOf(
+            "Gemini 4 Neon",
+            "Gemini 4 Carbon",
             "Gemini 4 Hydrogen",
             "Gemini 4 Argon",
             "Gemini 3.8 Flash",
-            "Claude Sonnet 5.5",
             "Claude Opus 5.5",
+            "Claude Sonnet 5.5",
             "GPT-OSS 120B",
+            "Orchestrator (Neon)",
+            "Orchestrator (Carbon)",
             "Orchestrator (Argon)"
         )
 
@@ -131,7 +188,8 @@ data class NotificationPreferences(
 ) {
     fun shouldNotify(status: AgentStatus): Boolean {
         return when (status) {
-            AgentStatus.WAITING_APPROVAL -> notifyOnApproval
+            AgentStatus.WAITING_APPROVAL,
+            AgentStatus.WAITING_QUESTION -> notifyOnApproval
             AgentStatus.DONE -> notifyOnDone
             AgentStatus.ERROR -> notifyOnError
             AgentStatus.IDLE,
@@ -282,6 +340,9 @@ object ProtocolCodec {
         val artifacts = parseArtifacts(obj.optJSONArray("artifacts"))
         val autoApprove = obj.optBoolean("auto_approve", false)
         val antigravityTurbo = obj.optBoolean("antigravity_turbo", false)
+        val orchestratorConfig = parseOrchestratorConfig(obj.optJSONObject("orchestrator_config"))
+        val pendingQuestion = parsePendingQuestion(obj.optJSONObject("pending_question"))
+        val slashCommands = parseSlashCommands(obj.optJSONArray("slash_commands"))
         return AgentSession(
             title = title,
             status = status,
@@ -295,8 +356,80 @@ object ProtocolCodec {
             conversations = conversations,
             artifacts = artifacts,
             autoApprove = autoApprove,
-            antigravityTurbo = antigravityTurbo
+            antigravityTurbo = antigravityTurbo,
+            orchestratorConfig = orchestratorConfig,
+            pendingQuestion = pendingQuestion,
+            slashCommands = slashCommands
         )
+    }
+
+    private fun parseOrchestratorConfig(obj: JSONObject?): OrchestratorConfig {
+        if (obj == null) return OrchestratorConfig()
+        val plannerModel = obj.optString("planner_model", "Gemini 4 Neon").trim().ifBlank { "Gemini 4 Neon" }
+        val plannerEffort = ReasoningEffort.parse(obj.optString("planner_effort", "medium"))
+        val executorModel = obj.optString("executor_model", "Gemini 4 Hydrogen").trim().ifBlank { "Gemini 4 Hydrogen" }
+        val executorEffort = ReasoningEffort.parse(obj.optString("executor_effort", "medium"))
+        return OrchestratorConfig(
+            plannerModel = plannerModel,
+            plannerEffort = plannerEffort,
+            executorModel = executorModel,
+            executorEffort = executorEffort
+        )
+    }
+
+    private fun parsePendingQuestion(obj: JSONObject?): PendingQuestion? {
+        if (obj == null) return null
+        val id = obj.optString("id", "").trim()
+        if (id.isEmpty()) return null
+        val qArray = obj.optJSONArray("questions") ?: return null
+        val questions = buildList {
+            for (idx in 0 until qArray.length()) {
+                val item = qArray.optJSONObject(idx) ?: continue
+                val text = item.optString("question", "").trim()
+                if (text.isEmpty()) continue
+                val optsArray = item.optJSONArray("options")
+                val options = buildList {
+                    if (optsArray != null) {
+                        for (optIdx in 0 until optsArray.length()) {
+                            val opt = optsArray.optString(optIdx, "").trim()
+                            if (opt.isNotEmpty()) add(opt)
+                        }
+                    }
+                }
+                add(
+                    QuestionEntry(
+                        question = text,
+                        options = options,
+                        isMultiSelect = item.optBoolean("is_multi_select", false)
+                    )
+                )
+            }
+        }
+        if (questions.isEmpty()) return null
+        val createdAt = if (obj.isNull("created_at")) null else obj.optString("created_at").takeIf { it.isNotBlank() }
+        return PendingQuestion(id = id, questions = questions, createdAt = createdAt)
+    }
+
+    private fun parseSlashCommands(array: JSONArray?): List<SlashCommandItem> {
+        if (array == null || array.length() == 0) return emptyList()
+        return buildList {
+            for (idx in 0 until array.length()) {
+                val item = array.optJSONObject(idx) ?: continue
+                val command = item.optString("command", "").trim()
+                if (command.isEmpty()) continue
+                val description = item.optString("description", "").trim()
+                val category = SlashCommandCategory.parse(item.optString("category", "builtin"))
+                val expectsArgs = item.optBoolean("expects_args", true)
+                add(
+                    SlashCommandItem(
+                        command = command,
+                        description = description,
+                        category = category,
+                        expectsArgs = expectsArgs
+                    )
+                )
+            }
+        }
     }
 
     private fun parseConversations(array: JSONArray?): List<ConversationSummary> {
@@ -432,6 +565,43 @@ object ProtocolCodec {
             .put("type", "set_auto_approve")
             .put("enabled", enabled)
             .toString()
+
+    fun commandSetOrchestratorConfig(
+        config: OrchestratorConfig,
+        activateOrchestrator: Boolean = true
+    ): String =
+        JSONObject()
+            .put("type", "set_orchestrator_config")
+            .put("planner_model", config.plannerModel)
+            .put("planner_effort", config.plannerEffort.wireValue)
+            .put("executor_model", config.executorModel)
+            .put("executor_effort", config.executorEffort.wireValue)
+            .put("activate_orchestrator", activateOrchestrator)
+            .toString()
+
+    fun commandAnswerQuestion(
+        questionId: String,
+        answers: List<QuestionAnswerSubmission>,
+        dismissToPc: Boolean = false
+    ): String {
+        val answersArray = JSONArray()
+        answers.forEach { item ->
+            val obj = JSONObject()
+                .put("question", item.question)
+                .put("selected_options", JSONArray(item.selectedOptions))
+            val custom = item.customText?.trim()
+            if (!custom.isNullOrEmpty()) {
+                obj.put("custom_text", custom)
+            }
+            answersArray.put(obj)
+        }
+        return JSONObject()
+            .put("type", "answer_question")
+            .put("question_id", questionId)
+            .put("answers", answersArray)
+            .put("dismiss_to_pc", dismissToPc)
+            .toString()
+    }
 
     // QRコード文字列や手入力文字列を接続設定へ変換する
     fun parsePairingInput(rawInput: String): DeckEndpointConfig? {

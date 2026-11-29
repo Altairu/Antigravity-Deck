@@ -1,9 +1,16 @@
-// Antigravity IDE のグローバル設定 (state.vscdb) からターボモード設定を読み取るモジュール
+// Antigravity IDE のグローバル設定 (state.vscdb / config.json / cli settings.json) を読み書きするモジュール
 
 import { execFile } from "node:child_process";
+import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import {
+  DEFAULT_ORCHESTRATOR_CONFIG,
+  formatCliModelSpec,
+  OrchestratorConfig,
+  parseAntigravityModelId
+} from "./antigravity-bindings";
 
 const execFileAsync = promisify(execFile);
 
@@ -160,6 +167,16 @@ export function getDefaultAntigravityStateDbPath(): string {
   return path.join(configHome, "Antigravity IDE", "User", "globalStorage", "state.vscdb");
 }
 
+// Antigravity CLI のグローバル設定ファイルパスを解決する
+export function getDefaultAntigravityCliSettingsPath(homeDir = os.homedir()): string {
+  return path.join(homeDir, ".gemini", "antigravity-cli", "settings.json");
+}
+
+// Antigravity グローバル config.json のパスを解決する
+export function getDefaultAntigravityConfigPath(homeDir = os.homedir()): string {
+  return path.join(homeDir, ".gemini", "config", "config.json");
+}
+
 async function queryItemTableWithNodeSqlite(dbPath: string, key: string): Promise<string | null> {
   try {
     const sqliteMod = (await import("node:sqlite" as string)) as {
@@ -210,16 +227,108 @@ async function queryItemTableWithPython(dbPath: string, key: string): Promise<st
 
 // Antigravity IDE 側でターボモード (Terminal Auto Execution = EAGER) が有効か判定する
 export async function readAntigravityTurboState(
-  stateDbPath = getDefaultAntigravityStateDbPath()
+  stateDbPath = getDefaultAntigravityStateDbPath(),
+  configPath = getDefaultAntigravityConfigPath()
 ): Promise<boolean> {
   const rawValue =
     (await queryItemTableWithNodeSqlite(stateDbPath, AGENT_PREFERENCES_KEY)) ??
     (await queryItemTableWithPython(stateDbPath, AGENT_PREFERENCES_KEY));
 
-  if (!rawValue) {
-    return false;
+  if (rawValue) {
+    const policy = parseTerminalAutoExecutionPolicy(rawValue);
+    if (policy === CASCADE_AUTO_EXECUTION_EAGER) {
+      return true;
+    }
+    if (policy !== null) {
+      return false;
+    }
   }
 
-  const policy = parseTerminalAutoExecutionPolicy(rawValue);
-  return policy === CASCADE_AUTO_EXECUTION_EAGER;
+  // state.vscdb から取得できない場合は ~/.gemini/config/config.json 側を確認する
+  try {
+    const rawConfig = await fs.readFile(configPath, "utf8");
+    const parsed = JSON.parse(rawConfig) as {
+      userSettings?: { autoExecutionPolicy?: unknown };
+    };
+    return parsed?.userSettings?.autoExecutionPolicy === "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
+  } catch {
+    return false;
+  }
+}
+
+// Antigravity CLI の settings.json から Orchestrator の Planner / Executor 設定を読み取る
+export async function readOrchestratorConfigFromCliSettings(
+  settingsPath = getDefaultAntigravityCliSettingsPath()
+): Promise<OrchestratorConfig | null> {
+  try {
+    const raw = await fs.readFile(settingsPath, "utf8");
+    const parsed = JSON.parse(raw) as {
+      orchestrator?: { planner?: unknown; executor?: unknown };
+    };
+    const plannerRaw = typeof parsed?.orchestrator?.planner === "string"
+      ? parsed.orchestrator.planner
+      : "";
+    const executorRaw = typeof parsed?.orchestrator?.executor === "string"
+      ? parsed.orchestrator.executor
+      : "";
+    if (!plannerRaw && !executorRaw) {
+      return null;
+    }
+    const planner = plannerRaw
+      ? parseAntigravityModelId(plannerRaw)
+      : { modelName: DEFAULT_ORCHESTRATOR_CONFIG.planner_model, effort: DEFAULT_ORCHESTRATOR_CONFIG.planner_effort };
+    const executor = executorRaw
+      ? parseAntigravityModelId(executorRaw)
+      : { modelName: DEFAULT_ORCHESTRATOR_CONFIG.executor_model, effort: DEFAULT_ORCHESTRATOR_CONFIG.executor_effort };
+
+    return {
+      planner_model: planner.modelName,
+      planner_effort: planner.effort ?? DEFAULT_ORCHESTRATOR_CONFIG.planner_effort,
+      executor_model: executor.modelName,
+      executor_effort: executor.effort ?? DEFAULT_ORCHESTRATOR_CONFIG.executor_effort
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Antigravity CLI の settings.json に Orchestrator の Planner / Executor 設定を既存キーを保持して保存する
+export async function writeOrchestratorConfigToCliSettings(
+  config: OrchestratorConfig,
+  settingsPath = getDefaultAntigravityCliSettingsPath()
+): Promise<boolean> {
+  try {
+    let existing: Record<string, unknown> = {};
+    try {
+      const raw = await fs.readFile(settingsPath, "utf8");
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        existing = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // ファイル未存在時は新規作成する
+    }
+
+    const prevOrch =
+      existing.orchestrator &&
+      typeof existing.orchestrator === "object" &&
+      !Array.isArray(existing.orchestrator)
+        ? (existing.orchestrator as Record<string, unknown>)
+        : {};
+
+    const nextSettings = {
+      ...existing,
+      orchestrator: {
+        ...prevOrch,
+        planner: formatCliModelSpec(config.planner_model, config.planner_effort),
+        executor: formatCliModelSpec(config.executor_model, config.executor_effort)
+      }
+    };
+
+    await fs.mkdir(path.dirname(settingsPath), { recursive: true });
+    await fs.writeFile(settingsPath, `${JSON.stringify(nextSettings, null, 2)}\n`, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }

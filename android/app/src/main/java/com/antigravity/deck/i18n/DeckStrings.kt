@@ -37,6 +37,7 @@ data class DeckStrings(
     val statusIdle: String,
     val statusThinking: String,
     val statusWaitingApproval: String,
+    val statusWaitingQuestion: String,
     val statusDone: String,
     val statusError: String,
 
@@ -77,6 +78,8 @@ data class DeckStrings(
     val notifyApprovalPreviewFallback: String,
     val notifyApprovalHiddenPreview: String,
     val notifyApprovalTitle: (String) -> String,
+    val notifyQuestionTitle: (String) -> String,
+    val notifyQuestionFallback: String,
     val notifyDoneTitle: (String) -> String,
     val notifyErrorTitle: String,
 
@@ -102,8 +105,10 @@ data class DeckStrings(
     val tabHistory: String,
     val tabLatest: String,
     val tabApproval: String,
+    val tabQuestion: String,
     val tabArtifacts: String,
     val sectionConversationHistory: String,
+    val sectionWaitingQuestion: String,
     val sectionArtifacts: String,
     val roleUser: String,
     val roleAssistant: String,
@@ -188,13 +193,50 @@ data class DeckStrings(
     val pairingGrantCameraPermission: String,
     val pairingUrlFieldLabel: String,
     val pairingInvalidEndpoint: String,
-    val pairingConnectButton: String
+    val pairingConnectButton: String,
+
+    // スラッシュコマンド・モデル選択 (Orchestrator GUI)・選択式質問
+    val slashCommandsButtonDesc: String,
+    val slashCommandsTitle: String,
+    val slashCommandsSearchHint: String,
+    val slashCommandsEmpty: String,
+    val slashCategoryBuiltin: String,
+    val slashCategoryWorkflow: String,
+    val slashCategorySkill: String,
+    val slashCommandInsertDesc: String,
+    val slashCommandSendDesc: String,
+    val slashBuiltinDesc: (String) -> String,
+
+    val modelSelectorTitle: String,
+    val modelTabStandard: String,
+    val modelTabOrchestrator: String,
+    val modelEffortLabel: String,
+    val orchestratorPlannerLabel: String,
+    val orchestratorExecutorLabel: String,
+    val orchestratorPresetTitle: String,
+    val orchestratorPresetNeon: String,
+    val orchestratorPresetCarbon: String,
+    val orchestratorPresetArgon: String,
+    val orchestratorApplyButton: String,
+    val orchestratorSummary: (String, String) -> String,
+    val bannerOrchestratorApplied: (String, String) -> String,
+
+    val questionMultiSelectBadge: String,
+    val questionSingleSelectBadge: String,
+    val questionRecommendedBadge: String,
+    val questionCustomInputLabel: String,
+    val questionCustomInputPlaceholder: String,
+    val questionDismissToPcButton: String,
+    val questionSubmitButton: String,
+    val bannerQuestionAnswered: String,
+    val bannerQuestionDismissedToPc: String
 ) {
     fun statusLabel(status: AgentStatus): String {
         return when (status) {
             AgentStatus.IDLE -> statusIdle
             AgentStatus.THINKING -> statusThinking
             AgentStatus.WAITING_APPROVAL -> statusWaitingApproval
+            AgentStatus.WAITING_QUESTION -> statusWaitingQuestion
             AgentStatus.DONE -> statusDone
             AgentStatus.ERROR -> statusError
         }
@@ -213,6 +255,7 @@ val JapaneseStrings = DeckStrings(
     statusIdle = "待機",
     statusThinking = "思考中",
     statusWaitingApproval = "承認待ち",
+    statusWaitingQuestion = "質問待ち",
     statusDone = "完了",
     statusError = "エラー",
 
@@ -250,6 +293,8 @@ val JapaneseStrings = DeckStrings(
     notifyApprovalPreviewFallback = "ツール実行の確認待ちです",
     notifyApprovalHiddenPreview = "PC側で承認待ちの操作があります",
     notifyApprovalTitle = { title -> "承認待ち: $title" },
+    notifyQuestionTitle = { title -> "選択式の質問: $title" },
+    notifyQuestionFallback = "エージェントが選択肢からの回答を待っています",
     notifyDoneTitle = { title -> "タスク完了: $title" },
     notifyErrorTitle = "エラー発生",
 
@@ -273,8 +318,10 @@ val JapaneseStrings = DeckStrings(
     tabHistory = "履歴",
     tabLatest = "最新",
     tabApproval = "承認",
+    tabQuestion = "質問",
     tabArtifacts = "成果物",
     sectionConversationHistory = "会話履歴",
+    sectionWaitingQuestion = "エージェントからの質問",
     sectionArtifacts = "生成されたアーティファクト",
     roleUser = "あなた",
     roleAssistant = "Antigravity",
@@ -357,13 +404,65 @@ val JapaneseStrings = DeckStrings(
     pairingGrantCameraPermission = "カメラ権限を許可",
     pairingUrlFieldLabel = "WebSocket URL または IP:Port",
     pairingInvalidEndpoint = "接続先を認識できませんでした",
-    pairingConnectButton = "接続する"
+    pairingConnectButton = "接続する",
+
+    slashCommandsButtonDesc = "スラッシュコマンド一覧",
+    slashCommandsTitle = "スラッシュコマンド一覧",
+    slashCommandsSearchHint = "コマンドや説明を検索...",
+    slashCommandsEmpty = "一致するスラッシュコマンドがありません",
+    slashCategoryBuiltin = "標準",
+    slashCategoryWorkflow = "Workflow",
+    slashCategorySkill = "Skill",
+    slashCommandInsertDesc = "入力欄に挿入",
+    slashCommandSendDesc = "このまま送信",
+    slashBuiltinDesc = { cmd ->
+        when (cmd.lowercase()) {
+            "/plan" -> "コード変更前にコードベースを調査し、実装計画を作成する"
+            "/goal" -> "目標を達成するまで検証と修正を自律的にやり切る"
+            "/grill-me" -> "曖昧な要件を対話形式の質問で洗い出し仕様を固める"
+            "/boost" -> "複雑な設計やバグに対して深い推論と多角的検証を行う"
+            "/compact" -> "会話履歴とコンテキストを要約して圧縮する"
+            "/schedule" -> "タイマーや定期実行のスケジュールタスクを作成する"
+            "/browser" -> "ブラウザエージェントで Web ページの操作や調査を行う"
+            "/teamwork" -> "複数エージェントのチーム連携で大規模タスクを進める"
+            "/swarm" -> "共有ボード上で並列ワーカー群を起動して作業を分担する"
+            "/learn" -> "作業中の知見や修正方針をルールやスキルとして定着させる"
+            "/plugin" -> "プラグインの管理や新規プラグイン作成を行う"
+            "/automation" -> "定期実行のバックグラウンド自動化タスクを設計する"
+            else -> ""
+        }
+    },
+
+    modelSelectorTitle = "AI モデル設定",
+    modelTabStandard = "通常モデル",
+    modelTabOrchestrator = "Orchestrator",
+    modelEffortLabel = "推論の深さ",
+    orchestratorPlannerLabel = "Planner (設計と計画)",
+    orchestratorExecutorLabel = "Executor (実装と検証)",
+    orchestratorPresetTitle = "クイックプリセット",
+    orchestratorPresetNeon = "Neon + Hydrogen",
+    orchestratorPresetCarbon = "Carbon + Hydrogen",
+    orchestratorPresetArgon = "Argon + Hydrogen",
+    orchestratorApplyButton = "Orchestrator を適用",
+    orchestratorSummary = { planner, executor -> "Plan: $planner -> Exec: $executor" },
+    bannerOrchestratorApplied = { planner, executor -> "Orchestrator を適用しました ($planner -> $executor)" },
+
+    questionMultiSelectBadge = "複数選択可",
+    questionSingleSelectBadge = "単一選択",
+    questionRecommendedBadge = "推奨",
+    questionCustomInputLabel = "その他の自由入力 (任意)",
+    questionCustomInputPlaceholder = "独自の指示や補足があれば入力...",
+    questionDismissToPcButton = "PCで回答",
+    questionSubmitButton = "回答を送信",
+    bannerQuestionAnswered = "質問の回答を送信しました",
+    bannerQuestionDismissedToPc = "PC 側での回答に切り替えました"
 )
 
 val EnglishStrings = DeckStrings(
     statusIdle = "Idle",
     statusThinking = "Thinking",
     statusWaitingApproval = "Approval",
+    statusWaitingQuestion = "Question",
     statusDone = "Done",
     statusError = "Error",
 
@@ -401,6 +500,8 @@ val EnglishStrings = DeckStrings(
     notifyApprovalPreviewFallback = "Tool execution awaiting approval",
     notifyApprovalHiddenPreview = "Action awaiting approval on PC",
     notifyApprovalTitle = { title -> "Approval needed: $title" },
+    notifyQuestionTitle = { title -> "Question from agent: $title" },
+    notifyQuestionFallback = "Agent is waiting for your choice",
     notifyDoneTitle = { title -> "Task completed: $title" },
     notifyErrorTitle = "Error occurred",
 
@@ -424,8 +525,10 @@ val EnglishStrings = DeckStrings(
     tabHistory = "History",
     tabLatest = "Latest",
     tabApproval = "Approval",
+    tabQuestion = "Question",
     tabArtifacts = "Artifacts",
     sectionConversationHistory = "Conversation History",
+    sectionWaitingQuestion = "Agent Question",
     sectionArtifacts = "Generated Artifacts",
     roleUser = "You",
     roleAssistant = "Antigravity",
@@ -508,7 +611,58 @@ val EnglishStrings = DeckStrings(
     pairingGrantCameraPermission = "Allow Camera",
     pairingUrlFieldLabel = "WebSocket URL or IP:Port",
     pairingInvalidEndpoint = "Invalid connection endpoint",
-    pairingConnectButton = "Connect"
+    pairingConnectButton = "Connect",
+
+    slashCommandsButtonDesc = "Slash commands",
+    slashCommandsTitle = "Slash Commands",
+    slashCommandsSearchHint = "Search commands or descriptions...",
+    slashCommandsEmpty = "No matching slash commands",
+    slashCategoryBuiltin = "Built-in",
+    slashCategoryWorkflow = "Workflow",
+    slashCategorySkill = "Skill",
+    slashCommandInsertDesc = "Insert into input",
+    slashCommandSendDesc = "Send immediately",
+    slashBuiltinDesc = { cmd ->
+        when (cmd.lowercase()) {
+            "/plan" -> "Investigate the codebase and produce a structured plan before editing"
+            "/goal" -> "Persistently iterate and verify until the target goal is achieved"
+            "/grill-me" -> "Ask targeted follow-up questions to resolve ambiguities before planning"
+            "/boost" -> "Invoke deep multi-perspective reasoning for complex bugs or architecture"
+            "/compact" -> "Summarize and compact conversation history to free up context"
+            "/schedule" -> "Create a delayed timer or recurring scheduled background task"
+            "/browser" -> "Drive the browser agent for web research or interactive UI testing"
+            "/teamwork" -> "Coordinate multiple autonomous agents across large multi-step projects"
+            "/swarm" -> "Spawn parallel workers on a shared board for sharded tasks"
+            "/learn" -> "Persist lessons and corrections as reusable rules or skills"
+            "/plugin" -> "Manage installed plugins or author a new plugin bundle"
+            "/automation" -> "Design a recurring scheduled automation workflow"
+            else -> ""
+        }
+    },
+
+    modelSelectorTitle = "AI Model Settings",
+    modelTabStandard = "Standard",
+    modelTabOrchestrator = "Orchestrator",
+    modelEffortLabel = "Reasoning Effort",
+    orchestratorPlannerLabel = "Planner (Planning)",
+    orchestratorExecutorLabel = "Executor (Execution)",
+    orchestratorPresetTitle = "Quick Presets",
+    orchestratorPresetNeon = "Neon + Hydrogen",
+    orchestratorPresetCarbon = "Carbon + Hydrogen",
+    orchestratorPresetArgon = "Argon + Hydrogen",
+    orchestratorApplyButton = "Apply Orchestrator",
+    orchestratorSummary = { planner, executor -> "Plan: $planner -> Exec: $executor" },
+    bannerOrchestratorApplied = { planner, executor -> "Applied Orchestrator ($planner -> $executor)" },
+
+    questionMultiSelectBadge = "Multi-select",
+    questionSingleSelectBadge = "Single-select",
+    questionRecommendedBadge = "Recommended",
+    questionCustomInputLabel = "Other / Custom note (optional)",
+    questionCustomInputPlaceholder = "Enter custom answer or instructions...",
+    questionDismissToPcButton = "Answer on PC",
+    questionSubmitButton = "Submit Answer",
+    bannerQuestionAnswered = "Submitted answer to agent",
+    bannerQuestionDismissedToPc = "Handed question back to PC"
 )
 
 object DeckI18n {

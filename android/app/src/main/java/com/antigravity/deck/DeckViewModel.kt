@@ -11,6 +11,8 @@ import com.antigravity.deck.i18n.DeckStrings
 import com.antigravity.deck.model.AgentSession
 import com.antigravity.deck.model.DeckEndpointConfig
 import com.antigravity.deck.model.NotificationPreferences
+import com.antigravity.deck.model.OrchestratorConfig
+import com.antigravity.deck.model.QuestionAnswerSubmission
 import com.antigravity.deck.model.ReasoningEffort
 import com.antigravity.deck.network.ConnectionStatus
 import com.antigravity.deck.service.DeckSessionController
@@ -120,6 +122,17 @@ class DeckViewModel(application: Application) : AndroidViewModel(application) {
     fun setReasoningEffort(effort: ReasoningEffort) = controller.setReasoningEffort(effort)
 
     fun setModel(modelName: String) = controller.setModel(modelName)
+
+    fun setOrchestratorConfig(
+        config: OrchestratorConfig,
+        activateOrchestrator: Boolean = true
+    ) = controller.setOrchestratorConfig(config, activateOrchestrator)
+
+    fun answerQuestion(
+        questionId: String,
+        answers: List<QuestionAnswerSubmission>,
+        dismissToPc: Boolean = false
+    ) = controller.answerQuestion(questionId, answers, dismissToPc)
 
     fun selectConversation(conversationId: String, title: String? = null) =
         controller.selectConversation(conversationId, title)

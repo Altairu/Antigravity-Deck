@@ -3,6 +3,8 @@
 import http from "node:http";
 import {
   AntigravityHookPayload,
+  parseAskQuestionArgs,
+  PendingQuestion,
   resolveHookTransition
 } from "../config/antigravity-bindings";
 import { SessionStore } from "../state/session-store";
@@ -152,6 +154,35 @@ export class DeckHookServer {
 
       const autoApproveActive = this.sessionStore.getMobileAutoApprove() || antigravityTurbo;
 
+      // ask_question ツール呼び出し時は自動承認・ターボモード中でもスマホで選択式回答を待機する
+      if (eventName === "PreToolUse" && payload.toolCall?.name === "ask_question") {
+        const questions = parseAskQuestionArgs(payload.toolCall.args);
+        if (questions.length > 0 && !payload.nonBlocking && this.getConnectedClients() > 0) {
+          this.sessionStore.updateState({
+            ...(transition.reasoningEffort ? { reasoning_effort: transition.reasoningEffort } : {}),
+            ...(history.length > 0 ? { messages: history } : {}),
+            ...(payload.conversationId ? { conversation_id: payload.conversationId } : {}),
+            artifacts,
+            ...(conversations.length > 0 ? { conversations } : {})
+          });
+          const pendingQuestion: PendingQuestion = {
+            id: payload.toolCall.id || `q-${payload.stepIdx ?? Date.now()}`,
+            questions,
+            created_at: new Date().toISOString()
+          };
+          const decision = await this.sessionStore.requestQuestion(
+            pendingQuestion,
+            290000,
+            transition.title,
+            transition.modelName
+          );
+          this.writeJson(res, 200, decision);
+          return;
+        }
+        this.writeJson(res, 200, { decision: "allow" });
+        return;
+      }
+
       // PreToolUseかつモバイル承認待ちが有効で、自動承認・ターボモードでなければ応答を待つ
       const canWaitForMobile =
         !payload.nonBlocking &&
@@ -205,7 +236,10 @@ export class DeckHookServer {
         artifacts,
         ...(conversations.length > 0 ? { conversations } : {}),
         status: effectiveStatus,
-        approval_preview: effectiveApprovalPreview
+        approval_preview: effectiveApprovalPreview,
+        ...(eventName === "PostToolUse" || eventName === "Stop" || eventName === "SessionStart"
+          ? { pending_question: null }
+          : {})
       });
 
       if (eventName === "PreToolUse") {

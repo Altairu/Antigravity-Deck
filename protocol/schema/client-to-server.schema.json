@@ -26,6 +26,12 @@
       "$ref": "#/$defs/setAutoApproveCommand"
     },
     {
+      "$ref": "#/$defs/setOrchestratorConfigCommand"
+    },
+    {
+      "$ref": "#/$defs/answerQuestionCommand"
+    },
+    {
       "$ref": "#/$defs/authCommand"
     }
   ],
@@ -235,6 +241,116 @@
       },
       "required": [
         "enabled"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "action"
+          ]
+        }
+      ]
+    },
+    "setOrchestratorConfigCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "set_orchestrator_config"
+        },
+        "action": {
+          "const": "set_orchestrator_config"
+        },
+        "planner_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "planner_effort": {
+          "$ref": "#/$defs/reasoningEffort"
+        },
+        "executor_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "executor_effort": {
+          "$ref": "#/$defs/reasoningEffort"
+        },
+        "activate_orchestrator": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "planner_model",
+        "planner_effort",
+        "executor_model",
+        "executor_effort"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "action"
+          ]
+        }
+      ]
+    },
+    "questionAnswerItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question",
+        "selected_options"
+      ],
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "selected_options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "custom_text": {
+          "type": "string"
+        }
+      }
+    },
+    "answerQuestionCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "answer_question"
+        },
+        "action": {
+          "const": "answer_question"
+        },
+        "question_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/questionAnswerItem"
+          }
+        },
+        "dismiss_to_pc": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "question_id",
+        "answers"
       ],
       "anyOf": [
         {

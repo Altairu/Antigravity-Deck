@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
                         onSendPrompt = deckViewModel::sendPrompt,
                         onSetReasoningEffort = deckViewModel::setReasoningEffort,
                         onSetModel = deckViewModel::setModel,
+                        onSetOrchestratorConfig = deckViewModel::setOrchestratorConfig,
+                        onAnswerQuestion = deckViewModel::answerQuestion,
                         onSelectConversation = deckViewModel::selectConversation,
                         onConnectUsbPreset = deckViewModel::connectUsbPreset,
                         onOpenPairingSheet = deckViewModel::openPairingSheet,

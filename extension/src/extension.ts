@@ -4,13 +4,20 @@ import * as vscode from "vscode";
 import {
   ANTIGRAVITY_COMMAND_BINDINGS,
   CommandBridge,
+  OrchestratorConfig,
   parseAntigravityModelId,
   ReasoningEffort,
-  resolveAntigravityModelId
+  resolveAntigravityModelId,
+  resolveOrchestratorPresetModelName
 } from "./config/antigravity-bindings";
 import { DeckHookServer } from "./server/hook-server";
 import { DeckWebSocketServer } from "./server/ws-server";
-import { readAntigravityTurboState } from "./config/antigravity-settings-reader";
+import {
+  readAntigravityTurboState,
+  readOrchestratorConfigFromCliSettings,
+  writeOrchestratorConfigToCliSettings
+} from "./config/antigravity-settings-reader";
+import { discoverSlashCommands } from "./config/slash-commands";
 import { HooksGitIgnoreTarget, setupWorkspaceHooks } from "./hooks/workspace-hooks";
 import { SessionStore } from "./state/session-store";
 import { PairingWebviewPanel } from "./ui/pairing-webview";
@@ -213,6 +220,38 @@ function createVsCodeCommandBridge(
       vscode.window.showInformationMessage(
         `Antigravity Deck: モデルを ${displayModelName} (${modelId}) に変更しました`
       );
+    },
+
+    async setOrchestratorConfig(
+      config: OrchestratorConfig,
+      activateOrchestrator: boolean,
+      conversationId?: string
+    ): Promise<void> {
+      const saved = await writeOrchestratorConfigToCliSettings(config);
+      if (saved) {
+        output.appendLine(
+          `[Bridge] CLI settings.json の Orchestrator 設定を更新しました (Planner=${config.planner_model} (${config.planner_effort}), Executor=${config.executor_model} (${config.executor_effort}))`
+        );
+      }
+      if (activateOrchestrator) {
+        const presetName = resolveOrchestratorPresetModelName(config.planner_model);
+        const modelId = resolveAntigravityModelId(presetName, config.planner_effort);
+        await executeFirstAvailableCommand(
+          ANTIGRAVITY_COMMAND_BINDINGS.setModel,
+          [
+            {
+              model: modelId,
+              modelId,
+              modelName: presetName,
+              conversationId
+            }
+          ],
+          output
+        );
+        vscode.window.showInformationMessage(
+          `Antigravity Deck: ${presetName} (Planner: ${config.planner_model} / Executor: ${config.executor_model}) を設定しました`
+        );
+      }
     }
   };
 }
@@ -263,6 +302,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     sessionStore,
     commandBridge,
     isAntigravityTurboEnabled: () => readAntigravityTurboState(),
+    loadSlashCommands: () => {
+      const wsDirs = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+      return discoverSlashCommands(wsDirs);
+    },
+    readOrchestratorConfig: () => readOrchestratorConfigFromCliSettings(),
     onLog: (msg) => output.appendLine(`[WS] ${msg}`),
     onClientCountChange: (count) => updateStatusBar(wsServer.isRunning(), count)
   });

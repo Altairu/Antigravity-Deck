@@ -49,6 +49,7 @@ data class DeckPalette(
     val statusIdle: Color,
     val statusThinking: Color,
     val statusApproval: Color,
+    val statusQuestion: Color,
     val statusDone: Color,
     val statusError: Color,
     val approveGreen: Color,
@@ -73,6 +74,7 @@ val DarkDeckPalette = DeckPalette(
     statusIdle = Color(0xFF7B8496),
     statusThinking = Color(0xFF56B6C2),
     statusApproval = Color(0xFFE5A93B),
+    statusQuestion = Color(0xFFA78BFA),
     statusDone = Color(0xFF4EC990),
     statusError = Color(0xFFE06C75),
     approveGreen = Color(0xFF10B981),
@@ -97,6 +99,7 @@ val LightDeckPalette = DeckPalette(
     statusIdle = Color(0xFF6B7280),
     statusThinking = Color(0xFF0284C7),
     statusApproval = Color(0xFFD97706),
+    statusQuestion = Color(0xFF7C3AED),
     statusDone = Color(0xFF059669),
     statusError = Color(0xFFDC2626),
     approveGreen = Color(0xFF059669),
@@ -123,6 +126,7 @@ object DeckColors {
     val StatusIdle: Color @Composable @ReadOnlyComposable get() = LocalDeckColors.current.statusIdle
     val StatusThinking: Color @Composable @ReadOnlyComposable get() = LocalDeckColors.current.statusThinking
     val StatusApproval: Color @Composable @ReadOnlyComposable get() = LocalDeckColors.current.statusApproval
+    val StatusQuestion: Color @Composable @ReadOnlyComposable get() = LocalDeckColors.current.statusQuestion
     val StatusDone: Color @Composable @ReadOnlyComposable get() = LocalDeckColors.current.statusDone
     val StatusError: Color @Composable @ReadOnlyComposable get() = LocalDeckColors.current.statusError
     val ApproveGreen: Color @Composable @ReadOnlyComposable get() = LocalDeckColors.current.approveGreen

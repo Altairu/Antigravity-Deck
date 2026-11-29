@@ -98,6 +98,8 @@ import com.antigravity.deck.model.ConversationMessage
 import com.antigravity.deck.model.ConversationSummary
 import com.antigravity.deck.model.MessageRole
 import com.antigravity.deck.model.NotificationPreferences
+import com.antigravity.deck.model.OrchestratorConfig
+import com.antigravity.deck.model.QuestionAnswerSubmission
 import com.antigravity.deck.model.ReasoningEffort
 import com.antigravity.deck.network.ConnectionStatus
 import com.antigravity.deck.ui.theme.AppThemeMode
@@ -112,6 +114,8 @@ fun DeckCommandCenterScreen(
     onSendPrompt: (String) -> Unit,
     onSetReasoningEffort: (ReasoningEffort) -> Unit,
     onSetModel: (String) -> Unit,
+    onSetOrchestratorConfig: (OrchestratorConfig, Boolean) -> Unit,
+    onAnswerQuestion: (String, List<QuestionAnswerSubmission>, Boolean) -> Unit,
     onSelectConversation: (String, String?) -> Unit,
     onConnectUsbPreset: () -> Unit,
     onOpenPairingSheet: () -> Unit,
@@ -165,6 +169,7 @@ fun DeckCommandCenterScreen(
 
     var textPromptDraft by remember { mutableStateOf("") }
     var showConversationPicker by remember { mutableStateOf(false) }
+    var showSlashCommandDialog by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -224,6 +229,7 @@ fun DeckCommandCenterScreen(
                 autoApproveEnabled = uiState.autoApproveEnabled,
                 onSetModel = onSetModel,
                 onSetReasoningEffort = onSetReasoningEffort,
+                onSetOrchestratorConfig = onSetOrchestratorConfig,
                 onSetAutoApproveEnabled = onSetAutoApproveEnabled,
                 onOpenConversationPicker = { showConversationPicker = true }
             )
@@ -232,6 +238,7 @@ fun DeckCommandCenterScreen(
                 session = uiState.session,
                 speechState = uiState.speechState,
                 feedbackBanner = uiState.feedbackBanner,
+                onAnswerQuestion = onAnswerQuestion,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -248,9 +255,24 @@ fun DeckCommandCenterScreen(
                 )
             }
 
+            if (textPromptDraft.startsWith("/") && !textPromptDraft.contains(' ')) {
+                SlashCommandInlineSuggestions(
+                    query = textPromptDraft,
+                    commands = uiState.session.slashCommands,
+                    onInsertCommand = { item ->
+                        textPromptDraft = if (item.expectsArgs) "${item.command} " else item.command
+                    },
+                    onSendCommand = { item ->
+                        onSendPrompt(item.command)
+                        textPromptDraft = ""
+                    }
+                )
+            }
+
             PromptInputBar(
                 draft = textPromptDraft,
                 onDraftChange = { textPromptDraft = it },
+                onOpenSlashCommands = { showSlashCommandDialog = true },
                 onSendPrompt = {
                     val trimmed = textPromptDraft.trim()
                     if (trimmed.isNotEmpty()) {
@@ -307,6 +329,20 @@ fun DeckCommandCenterScreen(
                 onSelectConversation(item.id, item.title)
             },
             onDismiss = { showConversationPicker = false }
+        )
+    }
+
+    if (showSlashCommandDialog) {
+        SlashCommandBrowserDialog(
+            commands = uiState.session.slashCommands,
+            onInsertCommand = { item ->
+                textPromptDraft = if (item.expectsArgs) "${item.command} " else item.command
+            },
+            onSendCommand = { item ->
+                onSendPrompt(item.command)
+                textPromptDraft = ""
+            },
+            onDismiss = { showSlashCommandDialog = false }
         )
     }
 }
@@ -413,6 +449,7 @@ private fun AgentStatusCard(
     autoApproveEnabled: Boolean,
     onSetModel: (String) -> Unit,
     onSetReasoningEffort: (ReasoningEffort) -> Unit,
+    onSetOrchestratorConfig: (OrchestratorConfig, Boolean) -> Unit,
     onSetAutoApproveEnabled: (Boolean) -> Unit,
     onOpenConversationPicker: () -> Unit
 ) {
@@ -421,18 +458,13 @@ private fun AgentStatusCard(
         AgentStatus.IDLE -> DeckColors.StatusIdle
         AgentStatus.THINKING -> DeckColors.StatusThinking
         AgentStatus.WAITING_APPROVAL -> DeckColors.StatusApproval
+        AgentStatus.WAITING_QUESTION -> DeckColors.StatusQuestion
         AgentStatus.DONE -> DeckColors.StatusDone
         AgentStatus.ERROR -> DeckColors.StatusError
     }
 
-    var modelMenuExpanded by remember { mutableStateOf(false) }
-    val modelChoices = remember(availableModels, session.modelName) {
-        if (availableModels.contains(session.modelName)) {
-            availableModels
-        } else {
-            listOf(session.modelName) + availableModels
-        }
-    }
+    var showModelSelector by remember { mutableStateOf(false) }
+    val isOrchestratorActive = session.modelName.startsWith("Orchestrator", ignoreCase = true)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -574,7 +606,7 @@ private fun AgentStatusCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { modelMenuExpanded = true },
+                            .clickable { showModelSelector = true },
                         color = DeckColors.SurfaceElevated,
                         shape = RoundedCornerShape(8.dp)
                     ) {
@@ -583,44 +615,34 @@ private fun AgentStatusCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = session.modelName,
-                                color = DeckColors.TextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = session.modelName,
+                                    color = DeckColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isOrchestratorActive) {
+                                    Text(
+                                        text = s.orchestratorSummary(
+                                            session.orchestratorConfig.plannerModel,
+                                            session.orchestratorConfig.executorModel
+                                        ),
+                                        color = DeckColors.AccentBlue,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
                                 contentDescription = null,
                                 tint = DeckColors.TextSecondary,
                                 modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = modelMenuExpanded,
-                        onDismissRequest = { modelMenuExpanded = false }
-                    ) {
-                        modelChoices.forEach { model ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = model,
-                                        fontWeight = if (model == session.modelName) {
-                                            FontWeight.Bold
-                                        } else {
-                                            FontWeight.Normal
-                                        }
-                                    )
-                                },
-                                onClick = {
-                                    modelMenuExpanded = false
-                                    onSetModel(model)
-                                }
                             )
                         }
                     }
@@ -652,10 +674,24 @@ private fun AgentStatusCard(
             }
         }
     }
+
+    if (showModelSelector) {
+        ModelSelectorDialog(
+            currentModel = session.modelName,
+            currentEffort = session.reasoningEffort,
+            availableModels = availableModels,
+            orchestratorConfig = session.orchestratorConfig,
+            onSelectStandardModel = onSetModel,
+            onSelectEffort = onSetReasoningEffort,
+            onApplyOrchestratorConfig = onSetOrchestratorConfig,
+            onDismiss = { showModelSelector = false }
+        )
+    }
 }
 
 private enum class ResponseTab {
     APPROVAL,
+    QUESTION,
     HISTORY,
     ARTIFACTS,
     LATEST
@@ -775,19 +811,29 @@ private fun ResponsePanel(
     session: AgentSession,
     speechState: SpeechUiState,
     feedbackBanner: String?,
+    onAnswerQuestion: (String, List<QuestionAnswerSubmission>, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = LocalDeckStrings.current
+    val zoneId = ZoneId.systemDefault()
     val isWaiting = session.status == AgentStatus.WAITING_APPROVAL
+    val isWaitingQuestion = session.pendingQuestion != null
     val hasResponse = !session.lastResponse.isNullOrBlank() && session.approvalPreview.isNullOrBlank()
     var activeTab by remember {
-        mutableStateOf(if (isWaiting) ResponseTab.APPROVAL else ResponseTab.HISTORY)
+        mutableStateOf(
+            when {
+                isWaitingQuestion -> ResponseTab.QUESTION
+                isWaiting -> ResponseTab.APPROVAL
+                else -> ResponseTab.HISTORY
+            }
+        )
     }
 
-    LaunchedEffect(isWaiting) {
+    LaunchedEffect(isWaiting, isWaitingQuestion) {
         activeTab = when {
+            isWaitingQuestion -> ResponseTab.QUESTION
             isWaiting -> ResponseTab.APPROVAL
-            activeTab == ResponseTab.APPROVAL -> ResponseTab.HISTORY
+            activeTab == ResponseTab.APPROVAL || activeTab == ResponseTab.QUESTION -> ResponseTab.HISTORY
             else -> activeTab
         }
     }
@@ -797,15 +843,19 @@ private fun ResponsePanel(
     } else {
         s.tabArtifacts
     }
-    val tabOptions = remember(isWaiting, s, artifactsLabel) {
-        if (isWaiting) {
-            listOf(
+    val tabOptions = remember(isWaiting, isWaitingQuestion, s, artifactsLabel) {
+        when {
+            isWaitingQuestion -> listOf(
+                ResponseTab.QUESTION to s.tabQuestion,
+                ResponseTab.HISTORY to s.tabHistory,
+                ResponseTab.ARTIFACTS to artifactsLabel
+            )
+            isWaiting -> listOf(
                 ResponseTab.APPROVAL to s.tabApproval,
                 ResponseTab.HISTORY to s.tabHistory,
                 ResponseTab.ARTIFACTS to artifactsLabel
             )
-        } else {
-            listOf(
+            else -> listOf(
                 ResponseTab.HISTORY to s.tabHistory,
                 ResponseTab.ARTIFACTS to artifactsLabel,
                 ResponseTab.LATEST to s.tabLatest
@@ -837,6 +887,7 @@ private fun ResponsePanel(
 
     val headerTitle = when (activeTab) {
         ResponseTab.APPROVAL -> s.sectionWaitingApproval
+        ResponseTab.QUESTION -> s.sectionWaitingQuestion
         ResponseTab.HISTORY -> s.sectionConversationHistory
         ResponseTab.ARTIFACTS -> s.sectionArtifacts
         ResponseTab.LATEST -> when {
@@ -865,10 +916,10 @@ private fun ResponsePanel(
             ) {
                 Text(
                     text = headerTitle,
-                    color = if (activeTab == ResponseTab.APPROVAL && isWaiting) {
-                        DeckColors.StatusApproval
-                    } else {
-                        DeckColors.TextSecondary
+                    color = when {
+                        activeTab == ResponseTab.QUESTION -> DeckColors.StatusQuestion
+                        activeTab == ResponseTab.APPROVAL && isWaiting -> DeckColors.StatusApproval
+                        else -> DeckColors.TextSecondary
                     },
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -986,6 +1037,28 @@ private fun ResponsePanel(
                         }
                     }
 
+                    ResponseTab.QUESTION -> {
+                        val pending = session.pendingQuestion
+                        if (pending != null) {
+                            QuestionPromptPanel(
+                                pendingQuestion = pending,
+                                onSubmitAnswers = { qId, answers ->
+                                    onAnswerQuestion(qId, answers, false)
+                                },
+                                onDismissToPc = { qId ->
+                                    onAnswerQuestion(qId, emptyList(), true)
+                                }
+                            )
+                        } else {
+                            Text(
+                                text = s.emptyThinking,
+                                color = DeckColors.TextSecondary,
+                                fontSize = 13.5.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
+                    }
+
                     ResponseTab.ARTIFACTS -> {
                         if (selectedArtifact == null) {
                             Text(
@@ -995,24 +1068,40 @@ private fun ResponsePanel(
                                 lineHeight = 20.sp
                             )
                         } else {
+                            val updatedLabel = remember(selectedArtifact.updatedAt, zoneId) {
+                                formatShortDateTime(selectedArtifact.updatedAt, zoneId)
+                            }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (!selectedArtifact.summary.isNullOrBlank()) {
+                                if (!selectedArtifact.summary.isNullOrBlank() || updatedLabel != null) {
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
                                         color = DeckColors.SurfaceElevated,
                                         shape = RoundedCornerShape(8.dp),
                                         border = BorderStroke(1.dp, DeckColors.BorderMuted)
                                     ) {
-                                        Text(
-                                            text = selectedArtifact.summary,
-                                            color = DeckColors.TextSecondary,
-                                            fontSize = 12.sp,
-                                            lineHeight = 17.sp,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            if (!selectedArtifact.summary.isNullOrBlank()) {
+                                                Text(
+                                                    text = selectedArtifact.summary,
+                                                    color = DeckColors.TextSecondary,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 17.sp
+                                                )
+                                            }
+                                            if (updatedLabel != null) {
+                                                Text(
+                                                    text = updatedLabel,
+                                                    color = DeckColors.TextSecondary,
+                                                    fontSize = 10.5.sp
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 MarkdownResponseView(
@@ -1122,6 +1211,7 @@ private fun ApprovalActionRow(
 private fun PromptInputBar(
     draft: String,
     onDraftChange: (String) -> Unit,
+    onOpenSlashCommands: () -> Unit,
     onSendPrompt: () -> Unit,
     speechState: SpeechUiState,
     hasAudioPermission: Boolean,
@@ -1148,6 +1238,26 @@ private fun PromptInputBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Surface(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenSlashCommands),
+            color = DeckColors.Surface,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, DeckColors.BorderMuted)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "/",
+                    color = DeckColors.AccentBlue,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
         OutlinedTextField(
             value = draft,
             onValueChange = onDraftChange,

@@ -41,6 +41,7 @@ const antigravity_bindings_1 = require("./config/antigravity-bindings");
 const hook_server_1 = require("./server/hook-server");
 const ws_server_1 = require("./server/ws-server");
 const antigravity_settings_reader_1 = require("./config/antigravity-settings-reader");
+const slash_commands_1 = require("./config/slash-commands");
 const workspace_hooks_1 = require("./hooks/workspace-hooks");
 const session_store_1 = require("./state/session-store");
 const pairing_webview_1 = require("./ui/pairing-webview");
@@ -175,6 +176,25 @@ function createVsCodeCommandBridge(output, sessionStore) {
                 }
             }
             vscode.window.showInformationMessage(`Antigravity Deck: モデルを ${displayModelName} (${modelId}) に変更しました`);
+        },
+        async setOrchestratorConfig(config, activateOrchestrator, conversationId) {
+            const saved = await (0, antigravity_settings_reader_1.writeOrchestratorConfigToCliSettings)(config);
+            if (saved) {
+                output.appendLine(`[Bridge] CLI settings.json の Orchestrator 設定を更新しました (Planner=${config.planner_model} (${config.planner_effort}), Executor=${config.executor_model} (${config.executor_effort}))`);
+            }
+            if (activateOrchestrator) {
+                const presetName = (0, antigravity_bindings_1.resolveOrchestratorPresetModelName)(config.planner_model);
+                const modelId = (0, antigravity_bindings_1.resolveAntigravityModelId)(presetName, config.planner_effort);
+                await executeFirstAvailableCommand(antigravity_bindings_1.ANTIGRAVITY_COMMAND_BINDINGS.setModel, [
+                    {
+                        model: modelId,
+                        modelId,
+                        modelName: presetName,
+                        conversationId
+                    }
+                ], output);
+                vscode.window.showInformationMessage(`Antigravity Deck: ${presetName} (Planner: ${config.planner_model} / Executor: ${config.executor_model}) を設定しました`);
+            }
         }
     };
 }
@@ -219,6 +239,11 @@ async function activate(context) {
         sessionStore,
         commandBridge,
         isAntigravityTurboEnabled: () => (0, antigravity_settings_reader_1.readAntigravityTurboState)(),
+        loadSlashCommands: () => {
+            const wsDirs = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+            return (0, slash_commands_1.discoverSlashCommands)(wsDirs);
+        },
+        readOrchestratorConfig: () => (0, antigravity_settings_reader_1.readOrchestratorConfigFromCliSettings)(),
         onLog: (msg) => output.appendLine(`[WS] ${msg}`),
         onClientCountChange: (count) => updateStatusBar(wsServer.isRunning(), count)
     });

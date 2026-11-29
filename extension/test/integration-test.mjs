@@ -18,8 +18,11 @@ import {
 import { compareSemver, parseLatestVsixRelease } from "../dist/updater/github-release.js";
 import {
   CASCADE_AUTO_EXECUTION_EAGER,
-  parseTerminalAutoExecutionPolicy
+  parseTerminalAutoExecutionPolicy,
+  readOrchestratorConfigFromCliSettings,
+  writeOrchestratorConfigToCliSettings
 } from "../dist/config/antigravity-settings-reader.js";
+import { discoverSlashCommands } from "../dist/config/slash-commands.js";
 
 async function run() {
   const store = new SessionStore();
@@ -491,6 +494,208 @@ async function run() {
     assert.equal(turboDecision.decision, "allow");
     assert.equal(store.getState().antigravity_turbo, true);
     assert.notEqual(store.getState().status, "waiting_approval");
+
+    // 10. トランスクリプトと scratch からの成果物抽出 (conv-3)
+    const conv3Dir = path.join(tempBrainRoot, "conv-3");
+    const conv3LogsDir = path.join(conv3Dir, ".system_generated", "logs");
+    const conv3ScratchDir = path.join(conv3Dir, "scratch");
+    await fs.mkdir(conv3LogsDir, { recursive: true });
+    await fs.mkdir(conv3ScratchDir, { recursive: true });
+    await fs.writeFile(path.join(conv3ScratchDir, "notes.txt"), "検証メモ\nOK", "utf8");
+    await fs.writeFile(
+      path.join(conv3LogsDir, "transcript.jsonl"),
+      [
+        JSON.stringify({
+          source: "USER_EXPLICIT",
+          type: "USER_INPUT",
+          content: "<USER_REQUEST>\n成果物テスト\n</USER_REQUEST>",
+          created_at: "2026-11-29T10:00:00Z"
+        }),
+        JSON.stringify({
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          created_at: "2026-11-29T10:01:00Z",
+          tool_calls: [
+            {
+              name: "exit_plan_mode",
+              args: { plan: "# 実行計画\n\n* ステップA" }
+            },
+            {
+              name: "update_steps",
+              args: {
+                steps: JSON.stringify([
+                  { title: "準備", status: "done" },
+                  { title: "実装", status: "in_progress" }
+                ])
+              }
+            },
+            {
+              name: "edit_file",
+              args: { Path: "src/app.ts" }
+            }
+          ]
+        })
+      ].join("\n"),
+      "utf8"
+    );
+
+    const conv3Artifacts = await readConversationArtifacts("conv-3", tempBrainRoot);
+    assert.ok(conv3Artifacts.some((a) => a.name === "implementation_plan.md"));
+    assert.ok(conv3Artifacts.some((a) => a.name === "task.md" && a.summary === "完了 1/2 件"));
+    assert.ok(conv3Artifacts.some((a) => a.name === "changed_files.md" && /src\/app\.ts/.test(a.content)));
+    assert.ok(conv3Artifacts.some((a) => a.name === "scratch/notes.txt"));
+    const conv3List = await listConversations(tempBrainRoot);
+    const conv3Summary = conv3List.find((c) => c.id === "conv-3");
+    assert.equal(conv3Summary?.artifact_count, 4);
+
+    // 11. スラッシュコマンド探索 (ビルトイン + ワークスペース workflow / skill)
+    const slashWsDir = await fs.mkdtemp(path.join(os.tmpdir(), "deck-slash-ws-"));
+    try {
+      await fs.mkdir(path.join(slashWsDir, ".agents", "workflows"), { recursive: true });
+      await fs.mkdir(path.join(slashWsDir, ".agents", "skills", "custom-skill"), { recursive: true });
+      await fs.writeFile(
+        path.join(slashWsDir, ".agents", "workflows", "deploy.md"),
+        "---\ndescription: 本番環境へデプロイする\n---\n# Deploy\n",
+        "utf8"
+      );
+      await fs.writeFile(
+        path.join(slashWsDir, ".agents", "skills", "custom-skill", "SKILL.md"),
+        "---\nname: custom-skill\ndescription: カスタムスキルを実行する\n---\n",
+        "utf8"
+      );
+      const discoveredCommands = await discoverSlashCommands([slashWsDir], slashWsDir);
+      assert.ok(discoveredCommands.some((c) => c.command === "/plan" && c.category === "builtin"));
+      assert.ok(discoveredCommands.some((c) => c.command === "/deploy" && c.category === "workflow"));
+      assert.ok(discoveredCommands.some((c) => c.command === "/custom-skill" && c.category === "skill"));
+    } finally {
+      await fs.rm(slashWsDir, { recursive: true, force: true });
+    }
+
+    // 12. Orchestrator 設定の CLI settings.json 読み書きおよび set_orchestrator_config コマンド
+    const tempCliDir = await fs.mkdtemp(path.join(os.tmpdir(), "deck-cli-settings-"));
+    try {
+      const cliSettingsPath = path.join(tempCliDir, "settings.json");
+      await fs.writeFile(
+        cliSettingsPath,
+        JSON.stringify({
+          model: "Gemini 4 Hydrogen (Medium)",
+          trustedWorkspaces: ["C:\\\\workspace"]
+        }),
+        "utf8"
+      );
+      const orchCfg = {
+        planner_model: "Gemini 4 Carbon",
+        planner_effort: "high",
+        executor_model: "Claude Sonnet 5.5",
+        executor_effort: "medium"
+      };
+      assert.equal(await writeOrchestratorConfigToCliSettings(orchCfg, cliSettingsPath), true);
+      const rawWritten = JSON.parse(await fs.readFile(cliSettingsPath, "utf8"));
+      assert.deepEqual(rawWritten.trustedWorkspaces, ["C:\\\\workspace"]);
+      assert.equal(rawWritten.orchestrator?.planner, "Gemini 4 Carbon (High)");
+      assert.equal(rawWritten.orchestrator?.executor, "Claude Sonnet 5.5 (Medium)");
+      const readBack = await readOrchestratorConfigFromCliSettings(cliSettingsPath);
+      assert.deepEqual(readBack, orchCfg);
+
+      autoWs.send(
+        JSON.stringify({
+          type: "set_orchestrator_config",
+          ...orchCfg,
+          activate_orchestrator: true
+        })
+      );
+      await new Promise((r) => setTimeout(r, 80));
+      const orchSync = [...autoWsMessages].reverse().find((m) => m.type === "state_sync");
+      assert.equal(orchSync?.model_name, "Orchestrator (Carbon)");
+      assert.deepEqual(orchSync?.orchestrator_config, orchCfg);
+    } finally {
+      await fs.rm(tempCliDir, { recursive: true, force: true });
+    }
+
+    // 13. ask_question ツール待機が auto_approve=true / turbo=true でも動作し、answer_question / dismiss_to_pc で解決すること
+    autoWs.send(JSON.stringify({ type: "set_auto_approve", enabled: true }));
+    await new Promise((r) => setTimeout(r, 60));
+
+    const postAskQuestion = () =>
+      new Promise((resolve, reject) => {
+        const body = JSON.stringify({
+          hookEventName: "PreToolUse",
+          conversationId: "conv-1",
+          stepIdx: 99,
+          toolCall: {
+            id: "call-q-1",
+            name: "ask_question",
+            args: {
+              questions: JSON.stringify([
+                {
+                  question: "実装方式を選んでください",
+                  options: ["(Recommended) 方式A", "方式B"],
+                  is_multi_select: false
+                }
+              ])
+            }
+          }
+        });
+        const req = http.request(
+          {
+            hostname: "127.0.0.1",
+            port: 18766,
+            path: "/hook",
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Content-Length": Buffer.byteLength(body)
+            }
+          },
+          (res) => {
+            const chunks = [];
+            res.on("data", (chunk) => chunks.push(chunk));
+            res.on("end", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+          }
+        );
+        req.on("error", reject);
+        req.write(body);
+        req.end();
+      });
+
+    const askPromise1 = postAskQuestion();
+    await new Promise((r) => setTimeout(r, 120));
+    const qSync = [...autoWsMessages]
+      .reverse()
+      .find((m) => m.type === "state_sync" && m.status === "waiting_question");
+    assert.ok(qSync, "waiting_question state_sync should be broadcast even with auto_approve/turbo");
+    assert.equal(qSync.pending_question?.questions?.[0]?.question, "実装方式を選んでください");
+
+    autoWs.send(
+      JSON.stringify({
+        type: "answer_question",
+        question_id: qSync.pending_question.id,
+        answers: [
+          {
+            question: "実装方式を選んでください",
+            selected_options: ["(Recommended) 方式A"]
+          }
+        ],
+        dismiss_to_pc: false
+      })
+    );
+    const askDecision1 = await askPromise1;
+    assert.equal(askDecision1.decision, "deny");
+    assert.match(askDecision1.reason, /方式A/);
+
+    // dismiss_to_pc: true のときは allow で PC 側 UI へ委ねること
+    const askPromise2 = postAskQuestion();
+    await new Promise((r) => setTimeout(r, 120));
+    autoWs.send(
+      JSON.stringify({
+        type: "answer_question",
+        question_id: "call-q-1",
+        answers: [],
+        dismiss_to_pc: true
+      })
+    );
+    const askDecision2 = await askPromise2;
+    assert.equal(askDecision2.decision, "allow");
 
     autoWs.close();
     console.log("EXTENSION_INTEGRATION_TEST_OK");

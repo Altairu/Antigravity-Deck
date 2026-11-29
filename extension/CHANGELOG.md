@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+* Add slash command picker and inline `/` suggestions with descriptions for built-in commands, workspace `.agents/workflows`, and `.agents/skills`
+* Add dedicated Orchestrator GUI tab in the Android AI model selector to customize Planner and Executor models and reasoning efforts (synced with `~/.gemini/antigravity-cli/settings.json`)
+* Extract artifacts (`implementation_plan.md`, `task.md`, `changed_files.md`, and `scratch/` text files) from Antigravity transcript tool calls when top-level Markdown files are absent
+* Support interactive `ask_question` prompts (`waiting_question` / `pending_question`) on mobile with single/multi-select options, custom text input, and "Answer on PC" fallback
+
 ## 0.3.1
 
 * Convert ISO 8601 UTC timestamps in Android chat history and conversation picker list to the device local timezone before formatting

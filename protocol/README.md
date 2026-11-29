@@ -75,7 +75,7 @@ sequenceDiagram
 スキーマ定義は [server-to-client.schema.json](./schema/server-to-client.schema.json) にあります。メッセージ種別は `state_sync` です。
 
 * `title`: タスクや会話の見出し文字列
-* `status`: `idle` / `thinking` / `waiting_approval` / `done` / `error` のいずれか
+* `status`: `idle` / `thinking` / `waiting_approval` / `waiting_question` / `done` / `error` のいずれか
 * `approval_preview`: 実行予定のコマンドや変更ファイル差分の要約文字列、または `null`
 * `last_response`: エージェントの最新返答テキスト、または `null`
 * `messages`: `{ "role": "user" | "assistant", "content": string, "timestamp"?: string }` で構成される会話履歴配列
@@ -87,6 +87,9 @@ sequenceDiagram
 * `available_models`: 選択可能なAIモデル一覧配列
 * `auto_approve`: スマートフォン側の自動承認モードが有効かどうかを示す真偽値
 * `antigravity_turbo`: Antigravity IDE側のターボモード設定を自動検出しているかどうかを示す真偽値
+* `orchestrator_config`: OrchestratorモードのPlannerおよびExecutor構成 (`planner_model`, `planner_effort`, `executor_model`, `executor_effort`)
+* `pending_question`: `ask_question` ツールによる選択式質問オブジェクト (`id`, `questions`, `created_at`?) または `null`
+* `slash_commands`: スラッシュコマンド補完・一覧用の配列 (`command`, `description`, `category`, `expects_args`?)
 
 ### AndroidからPCへの操作コマンド
 
@@ -99,3 +102,5 @@ sequenceDiagram
 * `set_model`: `model_name` を指定したAIモデルへ切り替える
 * `select_conversation`: `conversation_id` で指定した過去の会話セッションへ切り替える
 * `set_auto_approve`: `enabled` でスマートフォン側の自動承認モードを切り替える
+* `set_orchestrator_config`: Orchestratorの `planner_model` / `planner_effort` / `executor_model` / `executor_effort` と有効化有無を設定する
+* `answer_question`: `question_id` と回答配列 `answers` または `dismiss_to_pc` を送信し、待機中の選択式質問へ応答する

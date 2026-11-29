@@ -1,16 +1,39 @@
 "use strict";
 // Antigravity固有の内部コマンドID、Lifecycle Hooksイベント、および承認プレビュー変換のマッピング定義
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.APPROVAL_REQUIRED_TOOLS = exports.HOOK_EVENT_STATUS_MAP = exports.ANTIGRAVITY_COMMAND_BINDINGS = exports.DEFAULT_AVAILABLE_MODELS = exports.DEFAULT_MODEL = void 0;
+exports.APPROVAL_REQUIRED_TOOLS = exports.HOOK_EVENT_STATUS_MAP = exports.ANTIGRAVITY_COMMAND_BINDINGS = exports.DEFAULT_AVAILABLE_MODELS = exports.DEFAULT_ORCHESTRATOR_CONFIG = exports.DEFAULT_MODEL = void 0;
 exports.parseAntigravityModelId = parseAntigravityModelId;
 exports.resolveAntigravityModelId = resolveAntigravityModelId;
+exports.resolveOrchestratorPresetModelName = resolveOrchestratorPresetModelName;
+exports.formatCliModelSpec = formatCliModelSpec;
+exports.parseAskQuestionArgs = parseAskQuestionArgs;
+exports.formatQuestionAnswerForAgent = formatQuestionAnswerForAgent;
 exports.normalizeReasoningEffort = normalizeReasoningEffort;
 exports.buildApprovalPreview = buildApprovalPreview;
 exports.resolveHookTransition = resolveHookTransition;
 // 既定のAIモデル表示名
 exports.DEFAULT_MODEL = "Gemini 4 Hydrogen";
+// Orchestratorモードの既定構成
+exports.DEFAULT_ORCHESTRATOR_CONFIG = {
+    planner_model: "Gemini 4 Neon",
+    planner_effort: "medium",
+    executor_model: "Gemini 4 Hydrogen",
+    executor_effort: "medium"
+};
 // Antigravityで利用可能な現行モデルと内部モデルIDのマッピング定義
 const MODEL_CATALOG = [
+    {
+        displayName: "Gemini 4 Neon",
+        idPrefix: "gemini-4-neon-",
+        supportedEfforts: ["low", "medium", "high", "xhigh"],
+        aliases: ["gemini 4 neon", "gemini-4-neon"]
+    },
+    {
+        displayName: "Gemini 4 Carbon",
+        idPrefix: "gemini-4-carbon-",
+        supportedEfforts: ["low", "medium", "high"],
+        aliases: ["gemini 4 carbon", "gemini-4-carbon"]
+    },
     {
         displayName: "Gemini 4 Hydrogen",
         idPrefix: "gemini-4-hydrogen-",
@@ -30,16 +53,16 @@ const MODEL_CATALOG = [
         aliases: ["gemini 3.8 flash", "gemini-3.8-flash"]
     },
     {
-        displayName: "Claude Sonnet 5.5",
-        idPrefix: "claude-sonnet-5-5-",
-        supportedEfforts: ["low", "medium", "high"],
-        aliases: ["claude sonnet 5.5", "claude-sonnet-5-5", "claude-sonnet-5.5"]
-    },
-    {
         displayName: "Claude Opus 5.5",
         idPrefix: "claude-opus-5-5-",
         supportedEfforts: ["low", "medium", "high"],
         aliases: ["claude opus 5.5", "claude-opus-5-5", "claude-opus-5.5"]
+    },
+    {
+        displayName: "Claude Sonnet 5.5",
+        idPrefix: "claude-sonnet-5-5-",
+        supportedEfforts: ["low", "medium", "high"],
+        aliases: ["claude sonnet 5.5", "claude-sonnet-5-5", "claude-sonnet-5.5"]
     },
     {
         displayName: "GPT-OSS 120B",
@@ -49,11 +72,29 @@ const MODEL_CATALOG = [
         aliases: ["gpt-oss 120b", "gpt-oss-120b", "gpt-oss-120b-medium"]
     },
     {
-        displayName: "Orchestrator (Argon)",
-        idPrefix: "gemini-pro-orchestrator-",
+        displayName: "Orchestrator (Neon)",
+        idPrefix: "gemini-pro-orchestrator-neon",
         supportedEfforts: [],
-        fixedId: "gemini-pro-orchestrator-g1-pro",
-        aliases: ["orchestrator (argon)", "orchestrator", "gemini-pro-orchestrator-g1-pro"]
+        fixedId: "gemini-pro-orchestrator-neon",
+        aliases: ["orchestrator (neon)", "gemini-pro-orchestrator-neon"]
+    },
+    {
+        displayName: "Orchestrator (Carbon)",
+        idPrefix: "gemini-pro-orchestrator",
+        supportedEfforts: [],
+        fixedId: "gemini-pro-orchestrator",
+        aliases: ["orchestrator (carbon)", "orchestrator", "gemini-pro-orchestrator"]
+    },
+    {
+        displayName: "Orchestrator (Argon)",
+        idPrefix: "gemini-pro-orchestrator-argon",
+        supportedEfforts: [],
+        fixedId: "gemini-pro-orchestrator-argon",
+        aliases: [
+            "orchestrator (argon)",
+            "gemini-pro-orchestrator-argon",
+            "gemini-pro-orchestrator-g1-pro"
+        ]
     }
 ];
 // 既定で選択可能なAIモデル一覧
@@ -105,6 +146,93 @@ function resolveAntigravityModelId(modelName, effort) {
             ? effort
             : entry.supportedEfforts[0] || "medium";
     return `${entry.idPrefix}${targetEffort}`;
+}
+// Plannerモデル名から対応するOrchestratorプリセット名を解決する
+function resolveOrchestratorPresetModelName(plannerModel) {
+    const lower = plannerModel.toLowerCase();
+    if (lower.includes("carbon")) {
+        return "Orchestrator (Carbon)";
+    }
+    if (lower.includes("argon")) {
+        return "Orchestrator (Argon)";
+    }
+    return "Orchestrator (Neon)";
+}
+// CLI設定ファイル用の表記 (例: "Gemini 4 Neon (High)") を生成する
+function formatCliModelSpec(modelName, effort) {
+    const parsed = parseAntigravityModelId(modelName);
+    const displayName = parsed.modelName;
+    const effortLabel = effort === "xhigh"
+        ? "XHigh"
+        : effort === "high"
+            ? "High"
+            : effort === "low"
+                ? "Low"
+                : "Medium";
+    return `${displayName} (${effortLabel})`;
+}
+// ask_question ツールの引数から質問エントリ配列を正規化して抽出する
+function parseAskQuestionArgs(args) {
+    if (!args) {
+        return [];
+    }
+    let rawQuestions = args.questions;
+    if (typeof rawQuestions === "string") {
+        try {
+            rawQuestions = JSON.parse(rawQuestions);
+        }
+        catch {
+            return [];
+        }
+    }
+    if (!Array.isArray(rawQuestions)) {
+        return [];
+    }
+    const entries = [];
+    for (const item of rawQuestions) {
+        if (!item || typeof item !== "object") {
+            continue;
+        }
+        const record = item;
+        const questionText = typeof record.question === "string" ? record.question.trim() : "";
+        if (!questionText) {
+            continue;
+        }
+        const rawOptions = Array.isArray(record.options) ? record.options : [];
+        const options = rawOptions
+            .map((opt) => (typeof opt === "string" ? opt.trim() : String(opt ?? "").trim()))
+            .filter((opt) => opt.length > 0);
+        const isMulti = record.is_multi_select === true ||
+            record.isMultiSelect === true;
+        entries.push({
+            question: questionText,
+            options,
+            is_multi_select: isMulti
+        });
+    }
+    return entries;
+}
+// スマホから選択された質問回答をエージェント向けのテキストに整形する
+function formatQuestionAnswerForAgent(answers, forHookDenyReason) {
+    const lines = [];
+    if (forHookDenyReason) {
+        lines.push("ユーザーが Antigravity Deck スマホアプリから以下の通り直接回答しました。これを最終回答として扱い、再度 ask_question を呼ばずに作業を続行してください。");
+    }
+    else {
+        lines.push("選択式質問への回答:");
+    }
+    answers.forEach((item, index) => {
+        const selected = item.selected_options.map((opt) => opt.trim()).filter(Boolean);
+        const custom = item.custom_text?.trim() || "";
+        const parts = [...selected];
+        if (custom) {
+            parts.push(`その他: ${custom}`);
+        }
+        const answerText = parts.length > 0 ? parts.join(" / ") : "(未選択)";
+        lines.push(`Q${index + 1}: ${item.question}`);
+        lines.push(`A${index + 1}: ${answerText}`);
+    });
+    return lines.join("\n");
 }
 // Antigravityのバージョンや環境差を吸収するため、優先順でコマンドID候補を列挙する
 exports.ANTIGRAVITY_COMMAND_BINDINGS = {

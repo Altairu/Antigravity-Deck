@@ -16,7 +16,9 @@ import com.antigravity.deck.model.AgentSession
 import com.antigravity.deck.model.AgentStatus
 import com.antigravity.deck.model.DeckEndpointConfig
 import com.antigravity.deck.model.NotificationPreferences
+import com.antigravity.deck.model.OrchestratorConfig
 import com.antigravity.deck.model.ProtocolCodec
+import com.antigravity.deck.model.QuestionAnswerSubmission
 import com.antigravity.deck.model.ReasoningEffort
 import com.antigravity.deck.model.ServerEvent
 import com.antigravity.deck.network.ConnectionStatus
@@ -339,7 +341,8 @@ class DeckSessionController private constructor(
 
     private fun triggerStatusHaptics(status: AgentStatus) {
         when (status) {
-            AgentStatus.WAITING_APPROVAL -> haptics.triggerWaitingApproval()
+            AgentStatus.WAITING_APPROVAL,
+            AgentStatus.WAITING_QUESTION -> haptics.triggerWaitingApproval()
             AgentStatus.DONE -> haptics.triggerDone()
             AgentStatus.ERROR -> haptics.triggerError()
             else -> Unit
@@ -424,6 +427,66 @@ class DeckSessionController private constructor(
             )
         }
         wsClient.send(ProtocolCodec.commandSetModel(trimmed))
+    }
+
+    fun setOrchestratorConfig(
+        config: OrchestratorConfig,
+        activateOrchestrator: Boolean = true
+    ) {
+        haptics.triggerSelectionClick()
+        val s = strings()
+        val sent = wsClient.send(
+            ProtocolCodec.commandSetOrchestratorConfig(config, activateOrchestrator)
+        )
+        val presetName = when {
+            config.plannerModel.contains("Carbon", ignoreCase = true) -> "Orchestrator (Carbon)"
+            config.plannerModel.contains("Argon", ignoreCase = true) -> "Orchestrator (Argon)"
+            else -> "Orchestrator (Neon)"
+        }
+        _state.update { snapshot ->
+            snapshot.copy(
+                session = snapshot.session.copy(
+                    orchestratorConfig = config,
+                    modelName = if (activateOrchestrator) presetName else snapshot.session.modelName
+                ),
+                feedbackBanner = if (sent) {
+                    s.bannerOrchestratorApplied(config.plannerModel, config.executorModel)
+                } else {
+                    s.bannerNotConnected
+                }
+            )
+        }
+    }
+
+    fun answerQuestion(
+        questionId: String,
+        answers: List<QuestionAnswerSubmission>,
+        dismissToPc: Boolean = false
+    ) {
+        haptics.triggerSelectionClick()
+        notifications.cancel()
+        val s = strings()
+        val sent = wsClient.send(
+            ProtocolCodec.commandAnswerQuestion(questionId, answers, dismissToPc)
+        )
+        _state.update { snapshot ->
+            val updatedSession = if (sent) {
+                snapshot.session.copy(
+                    status = AgentStatus.THINKING,
+                    pendingQuestion = null
+                )
+            } else {
+                snapshot.session
+            }
+            snapshot.copy(
+                session = updatedSession,
+                feedbackBanner = when {
+                    !sent -> s.bannerNotConnected
+                    dismissToPc -> s.bannerQuestionDismissedToPc
+                    else -> s.bannerQuestionAnswered
+                }
+            )
+        }
     }
 
     fun selectConversation(conversationId: String, title: String? = null) {

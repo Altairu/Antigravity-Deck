@@ -174,6 +174,20 @@ class DeckNotificationManager(context: Context) {
                     .addAction(0, "Reject", rejectIntent)
             }
 
+            AgentStatus.WAITING_QUESTION -> {
+                val firstQuestion = session.pendingQuestion?.questions?.firstOrNull()?.question
+                    ?: strings.notifyQuestionFallback
+                NotificationCompat.Builder(appContext, CHANNEL_ALERTS)
+                    .setSmallIcon(R.drawable.ic_deck_notification)
+                    .setContentTitle(strings.notifyQuestionTitle(session.title))
+                    .setContentText(firstQuestion)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(firstQuestion))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_STATUS)
+                    .setAutoCancel(true)
+                    .setContentIntent(contentPendingIntent)
+            }
+
             AgentStatus.DONE -> {
                 val summary = session.lastResponse?.takeIf { it.isNotBlank() }
                     ?: "${session.title} (${session.modelName})"

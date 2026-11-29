@@ -1,5 +1,5 @@
 "use strict";
-// Antigravity IDE のグローバル設定 (state.vscdb) からターボモード設定を読み取るモジュール
+// Antigravity IDE のグローバル設定 (state.vscdb / config.json / cli settings.json) を読み書きするモジュール
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
     var desc = Object.getOwnPropertyDescriptor(m, k);
@@ -40,11 +40,17 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CASCADE_AUTO_EXECUTION_EAGER = void 0;
 exports.parseTerminalAutoExecutionPolicy = parseTerminalAutoExecutionPolicy;
 exports.getDefaultAntigravityStateDbPath = getDefaultAntigravityStateDbPath;
+exports.getDefaultAntigravityCliSettingsPath = getDefaultAntigravityCliSettingsPath;
+exports.getDefaultAntigravityConfigPath = getDefaultAntigravityConfigPath;
 exports.readAntigravityTurboState = readAntigravityTurboState;
+exports.readOrchestratorConfigFromCliSettings = readOrchestratorConfigFromCliSettings;
+exports.writeOrchestratorConfigToCliSettings = writeOrchestratorConfigToCliSettings;
 const node_child_process_1 = require("node:child_process");
+const node_fs_1 = require("node:fs");
 const node_os_1 = __importDefault(require("node:os"));
 const node_path_1 = __importDefault(require("node:path"));
 const node_util_1 = require("node:util");
+const antigravity_bindings_1 = require("./antigravity-bindings");
 const execFileAsync = (0, node_util_1.promisify)(node_child_process_1.execFile);
 const AGENT_PREFERENCES_KEY = "antigravityUnifiedStateSync.agentPreferences";
 const TERMINAL_AUTO_EXECUTION_KEY = "terminalAutoExecutionPolicySentinelKey";
@@ -172,6 +178,14 @@ function getDefaultAntigravityStateDbPath() {
     const configHome = process.env.XDG_CONFIG_HOME || node_path_1.default.join(node_os_1.default.homedir(), ".config");
     return node_path_1.default.join(configHome, "Antigravity IDE", "User", "globalStorage", "state.vscdb");
 }
+// Antigravity CLI のグローバル設定ファイルパスを解決する
+function getDefaultAntigravityCliSettingsPath(homeDir = node_os_1.default.homedir()) {
+    return node_path_1.default.join(homeDir, ".gemini", "antigravity-cli", "settings.json");
+}
+// Antigravity グローバル config.json のパスを解決する
+function getDefaultAntigravityConfigPath(homeDir = node_os_1.default.homedir()) {
+    return node_path_1.default.join(homeDir, ".gemini", "config", "config.json");
+}
 async function queryItemTableWithNodeSqlite(dbPath, key) {
     try {
         const sqliteMod = (await Promise.resolve(`${"node:sqlite"}`).then(s => __importStar(require(s))));
@@ -212,13 +226,92 @@ async function queryItemTableWithPython(dbPath, key) {
     return null;
 }
 // Antigravity IDE 側でターボモード (Terminal Auto Execution = EAGER) が有効か判定する
-async function readAntigravityTurboState(stateDbPath = getDefaultAntigravityStateDbPath()) {
+async function readAntigravityTurboState(stateDbPath = getDefaultAntigravityStateDbPath(), configPath = getDefaultAntigravityConfigPath()) {
     const rawValue = (await queryItemTableWithNodeSqlite(stateDbPath, AGENT_PREFERENCES_KEY)) ??
         (await queryItemTableWithPython(stateDbPath, AGENT_PREFERENCES_KEY));
-    if (!rawValue) {
+    if (rawValue) {
+        const policy = parseTerminalAutoExecutionPolicy(rawValue);
+        if (policy === exports.CASCADE_AUTO_EXECUTION_EAGER) {
+            return true;
+        }
+        if (policy !== null) {
+            return false;
+        }
+    }
+    // state.vscdb から取得できない場合は ~/.gemini/config/config.json 側を確認する
+    try {
+        const rawConfig = await node_fs_1.promises.readFile(configPath, "utf8");
+        const parsed = JSON.parse(rawConfig);
+        return parsed?.userSettings?.autoExecutionPolicy === "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
+    }
+    catch {
         return false;
     }
-    const policy = parseTerminalAutoExecutionPolicy(rawValue);
-    return policy === exports.CASCADE_AUTO_EXECUTION_EAGER;
+}
+// Antigravity CLI の settings.json から Orchestrator の Planner / Executor 設定を読み取る
+async function readOrchestratorConfigFromCliSettings(settingsPath = getDefaultAntigravityCliSettingsPath()) {
+    try {
+        const raw = await node_fs_1.promises.readFile(settingsPath, "utf8");
+        const parsed = JSON.parse(raw);
+        const plannerRaw = typeof parsed?.orchestrator?.planner === "string"
+            ? parsed.orchestrator.planner
+            : "";
+        const executorRaw = typeof parsed?.orchestrator?.executor === "string"
+            ? parsed.orchestrator.executor
+            : "";
+        if (!plannerRaw && !executorRaw) {
+            return null;
+        }
+        const planner = plannerRaw
+            ? (0, antigravity_bindings_1.parseAntigravityModelId)(plannerRaw)
+            : { modelName: antigravity_bindings_1.DEFAULT_ORCHESTRATOR_CONFIG.planner_model, effort: antigravity_bindings_1.DEFAULT_ORCHESTRATOR_CONFIG.planner_effort };
+        const executor = executorRaw
+            ? (0, antigravity_bindings_1.parseAntigravityModelId)(executorRaw)
+            : { modelName: antigravity_bindings_1.DEFAULT_ORCHESTRATOR_CONFIG.executor_model, effort: antigravity_bindings_1.DEFAULT_ORCHESTRATOR_CONFIG.executor_effort };
+        return {
+            planner_model: planner.modelName,
+            planner_effort: planner.effort ?? antigravity_bindings_1.DEFAULT_ORCHESTRATOR_CONFIG.planner_effort,
+            executor_model: executor.modelName,
+            executor_effort: executor.effort ?? antigravity_bindings_1.DEFAULT_ORCHESTRATOR_CONFIG.executor_effort
+        };
+    }
+    catch {
+        return null;
+    }
+}
+// Antigravity CLI の settings.json に Orchestrator の Planner / Executor 設定を既存キーを保持して保存する
+async function writeOrchestratorConfigToCliSettings(config, settingsPath = getDefaultAntigravityCliSettingsPath()) {
+    try {
+        let existing = {};
+        try {
+            const raw = await node_fs_1.promises.readFile(settingsPath, "utf8");
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                existing = parsed;
+            }
+        }
+        catch {
+            // ファイル未存在時は新規作成する
+        }
+        const prevOrch = existing.orchestrator &&
+            typeof existing.orchestrator === "object" &&
+            !Array.isArray(existing.orchestrator)
+            ? existing.orchestrator
+            : {};
+        const nextSettings = {
+            ...existing,
+            orchestrator: {
+                ...prevOrch,
+                planner: (0, antigravity_bindings_1.formatCliModelSpec)(config.planner_model, config.planner_effort),
+                executor: (0, antigravity_bindings_1.formatCliModelSpec)(config.executor_model, config.executor_effort)
+            }
+        };
+        await node_fs_1.promises.mkdir(node_path_1.default.dirname(settingsPath), { recursive: true });
+        await node_fs_1.promises.writeFile(settingsPath, `${JSON.stringify(nextSettings, null, 2)}\n`, "utf8");
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 //# sourceMappingURL=antigravity-settings-reader.js.map

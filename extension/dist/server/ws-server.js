@@ -14,6 +14,8 @@ class DeckWebSocketServer {
     sessionStore;
     commandBridge;
     isAntigravityTurboEnabled;
+    loadSlashCommands;
+    readOrchestratorConfig;
     onLog;
     onClientCountChange;
     brainRootDir;
@@ -27,6 +29,8 @@ class DeckWebSocketServer {
         this.sessionStore = options.sessionStore;
         this.commandBridge = options.commandBridge;
         this.isAntigravityTurboEnabled = options.isAntigravityTurboEnabled || (async () => false);
+        this.loadSlashCommands = options.loadSlashCommands;
+        this.readOrchestratorConfig = options.readOrchestratorConfig;
         this.onLog = options.onLog || (() => { });
         this.onClientCountChange = options.onClientCountChange;
         this.brainRootDir = options.brainRootDir;
@@ -310,6 +314,60 @@ class DeckWebSocketServer {
                 }
                 break;
             }
+            case "set_orchestrator_config": {
+                const plannerModel = typeof parsed.planner_model === "string" ? parsed.planner_model.trim() : "";
+                const executorModel = typeof parsed.executor_model === "string" ? parsed.executor_model.trim() : "";
+                const plannerEffort = (0, antigravity_bindings_1.normalizeReasoningEffort)(parsed.planner_effort);
+                const executorEffort = (0, antigravity_bindings_1.normalizeReasoningEffort)(parsed.executor_effort);
+                if (!plannerModel || !executorModel || !plannerEffort || !executorEffort) {
+                    return;
+                }
+                const activateOrchestrator = parsed.activate_orchestrator !== false;
+                const nextConfig = {
+                    planner_model: plannerModel,
+                    planner_effort: plannerEffort,
+                    executor_model: executorModel,
+                    executor_effort: executorEffort
+                };
+                this.sessionStore.setOrchestratorConfig(nextConfig, activateOrchestrator);
+                if (this.commandBridge.setOrchestratorConfig) {
+                    await this.commandBridge.setOrchestratorConfig(nextConfig, activateOrchestrator, conversationId);
+                }
+                this.onLog(`Orchestrator設定を更新しました: Planner=${plannerModel} (${plannerEffort}) -> Executor=${executorModel} (${executorEffort})`);
+                break;
+            }
+            case "answer_question": {
+                const dismissToPc = parsed.dismiss_to_pc === true;
+                const rawAnswers = Array.isArray(parsed.answers) ? parsed.answers : [];
+                const answers = rawAnswers
+                    .filter((item) => Boolean(item && typeof item === "object"))
+                    .map((item) => ({
+                    question: typeof item.question === "string" ? item.question : "",
+                    selected_options: Array.isArray(item.selected_options)
+                        ? item.selected_options.map((opt) => String(opt))
+                        : [],
+                    ...(typeof item.custom_text === "string" && item.custom_text.trim()
+                        ? { custom_text: item.custom_text.trim() }
+                        : {})
+                }))
+                    .filter((item) => item.question.length > 0);
+                if (this.sessionStore.hasPendingQuestion()) {
+                    this.sessionStore.resolveQuestion(answers, dismissToPc);
+                    this.onLog(dismissToPc
+                        ? "選択式質問を PC 側での回答へ委ねました"
+                        : "スマートフォンからの選択式質問回答で Hook を解決しました");
+                }
+                else {
+                    this.sessionStore.resolveQuestion(answers, dismissToPc);
+                    if (!dismissToPc && answers.length > 0) {
+                        const promptText = (0, antigravity_bindings_1.formatQuestionAnswerForAgent)(answers, false);
+                        this.sessionStore.recordPrompt(promptText);
+                        await this.commandBridge.sendPrompt(promptText, conversationId);
+                        this.onLog("選択式質問の回答をプロンプトとして送信しました");
+                    }
+                }
+                break;
+            }
             case "request_sync": {
                 await this.sendStateSync(ws);
                 break;
@@ -335,29 +393,45 @@ class DeckWebSocketServer {
             available_models: this.sessionStore.getAvailableModels(),
             auto_approve: session.auto_approve,
             antigravity_turbo: session.antigravity_turbo,
+            orchestrator_config: session.orchestrator_config,
+            pending_question: session.pending_question,
+            slash_commands: session.slash_commands,
             updated_at: session.updated_at
         };
     }
     async loadConversationSnapshot(conversationId) {
-        const [history, latestResponse, artifacts, conversations] = await Promise.all([
+        const [history, latestResponse, artifacts, conversations, pendingQuestion] = await Promise.all([
             (0, transcript_reader_1.readConversationHistory)(conversationId, this.brainRootDir),
             (0, transcript_reader_1.readLatestAgentResponse)(conversationId, this.brainRootDir),
             (0, transcript_reader_1.readConversationArtifacts)(conversationId, this.brainRootDir),
-            (0, transcript_reader_1.listConversations)(this.brainRootDir)
+            (0, transcript_reader_1.listConversations)(this.brainRootDir),
+            (0, transcript_reader_1.readPendingQuestion)(conversationId, this.brainRootDir)
         ]);
-        return { history, latestResponse, artifacts, conversations };
+        return { history, latestResponse, artifacts, conversations, pendingQuestion };
     }
     async sendStateSync(ws) {
         try {
-            const turboEnabled = await this.isAntigravityTurboEnabled();
+            const [turboEnabled, slashCommands, orchestratorConfig] = await Promise.all([
+                this.isAntigravityTurboEnabled().catch(() => false),
+                this.loadSlashCommands ? this.loadSlashCommands().catch(() => null) : Promise.resolve(null),
+                this.readOrchestratorConfig
+                    ? this.readOrchestratorConfig().catch(() => null)
+                    : Promise.resolve(null)
+            ]);
             this.sessionStore.setAntigravityTurbo(turboEnabled);
+            if (slashCommands && slashCommands.length > 0) {
+                this.sessionStore.setSlashCommands(slashCommands);
+            }
+            if (orchestratorConfig) {
+                this.sessionStore.setOrchestratorConfig(orchestratorConfig, false);
+            }
         }
         catch {
             // 読み取りに失敗した場合は既存の状態をそのまま配信する
         }
         const state = this.sessionStore.getState();
         this.sendJson(ws, this.buildStateSyncPayload(state));
-        if (state.messages.length === 0 || state.conversations.length === 0) {
+        if (state.messages.length === 0 || state.conversations.length === 0 || state.artifacts.length === 0) {
             this.hydrateHistoryIfEmpty();
         }
     }
