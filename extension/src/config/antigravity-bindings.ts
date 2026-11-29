@@ -150,7 +150,7 @@ const MODEL_CATALOG: readonly ModelCatalogEntry[] = [
   },
   {
     displayName: "Orchestrator (Carbon)",
-    idPrefix: "gemini-pro-orchestrator",
+    idPrefix: "gemini-pro-orchestrator-carbon",
     supportedEfforts: [],
     fixedId: "gemini-pro-orchestrator",
     aliases: ["orchestrator (carbon)", "orchestrator", "gemini-pro-orchestrator"]

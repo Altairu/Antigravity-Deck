@@ -12,7 +12,7 @@ Even when you step away from your PC, you can approve or reject tool executions,
 * Mobile Approval Control: Preview pending commands and file diffs captured by `PreToolUse` hooks and approve or reject from the app or notification bar
 * Auto-Approve & Antigravity Turbo Detection: Automatically allow tool calls when mobile auto-approve mode is enabled or when Antigravity IDE is set to Turbo mode
 * Chat History, Sessions & Artifacts View: Browse chronological conversation history, switch between saved Antigravity sessions, inspect Markdown artifacts (`implementation_plan.md`, `task.md`, `walkthrough.md`, `changed_files.md`, and `scratch/` files extracted from transcripts), and send prompts via `/` slash command picker, keyboard, or voice input
-* Model, Reasoning Effort & Orchestrator GUI: Change the active model, customize Planner and Executor pairings in the Orchestrator GUI tab, and adjust reasoning effort levels remotely from your phone
+* IDE Model & Reasoning Effort Sync: Displays the active Antigravity IDE model, Orchestrator summary, and reasoning effort level in real time on your phone as read-only status
 * Interactive `ask_question` Support: Answer agent multiple-choice questions (`ask_question`) directly on your phone or hand them back to the PC UI
 * Notification & Language Preferences: Toggle notifications and vibration per event, and switch the Android app language between System, Japanese, and English
 * Update Checks: Supports updates via Visual Studio Marketplace and Open VSX Registry, as well as GitHub Releases update checks

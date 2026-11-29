@@ -16,6 +16,7 @@ import {
   readConversationHistory
 } from "../dist/state/transcript-reader.js";
 import { compareSemver, parseLatestVsixRelease } from "../dist/updater/github-release.js";
+import { parseAntigravityModelId } from "../dist/config/antigravity-bindings.js";
 import {
   CASCADE_AUTO_EXECUTION_EAGER,
   parseTerminalAutoExecutionPolicy,
@@ -163,6 +164,9 @@ async function run() {
       ),
       "internal model ID should normalize to display name and effort"
     );
+    assert.equal(parseAntigravityModelId("gemini-pro-orchestrator-neon").modelName, "Orchestrator (Neon)");
+    assert.equal(parseAntigravityModelId("gemini-pro-orchestrator").modelName, "Orchestrator (Carbon)");
+    assert.equal(parseAntigravityModelId("gemini-pro-orchestrator-argon").modelName, "Orchestrator (Argon)");
 
     // 6. Stop Hook時にトランスクリプトから最新返答(last_response)、会話履歴(messages)、成果物(artifacts)が配信されること
     const conv1Dir = path.join(tempBrainRoot, "conv-1");

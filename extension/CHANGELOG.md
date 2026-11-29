@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+* Change the Android model status bar to a read-only display synced with the active Antigravity IDE model and reasoning effort
+* Fix `Orchestrator (Carbon)` prefix matching in `parseAntigravityModelId` so `gemini-pro-orchestrator-neon` and `gemini-pro-orchestrator-argon` resolve accurately
+
 ## 0.4.1
 
 * Hide the standard reasoning effort chips (`LOW` / `MED` / `HIGH` / `XHIGH`) next to the model selector when an Orchestrator mode is active, and display Planner/Executor efforts in the summary line

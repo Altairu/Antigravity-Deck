@@ -35,10 +35,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -49,8 +49,6 @@ import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -98,9 +96,7 @@ import com.antigravity.deck.model.ConversationMessage
 import com.antigravity.deck.model.ConversationSummary
 import com.antigravity.deck.model.MessageRole
 import com.antigravity.deck.model.NotificationPreferences
-import com.antigravity.deck.model.OrchestratorConfig
 import com.antigravity.deck.model.QuestionAnswerSubmission
-import com.antigravity.deck.model.ReasoningEffort
 import com.antigravity.deck.network.ConnectionStatus
 import com.antigravity.deck.ui.theme.AppThemeMode
 import com.antigravity.deck.ui.theme.DeckColors
@@ -112,9 +108,6 @@ fun DeckCommandCenterScreen(
     onApprove: () -> Unit,
     onReject: () -> Unit,
     onSendPrompt: (String) -> Unit,
-    onSetReasoningEffort: (ReasoningEffort) -> Unit,
-    onSetModel: (String) -> Unit,
-    onSetOrchestratorConfig: (OrchestratorConfig, Boolean) -> Unit,
     onAnswerQuestion: (String, List<QuestionAnswerSubmission>, Boolean) -> Unit,
     onSelectConversation: (String, String?) -> Unit,
     onConnectUsbPreset: () -> Unit,
@@ -225,11 +218,7 @@ fun DeckCommandCenterScreen(
 
             AgentStatusCard(
                 session = uiState.session,
-                availableModels = uiState.availableModels,
                 autoApproveEnabled = uiState.autoApproveEnabled,
-                onSetModel = onSetModel,
-                onSetReasoningEffort = onSetReasoningEffort,
-                onSetOrchestratorConfig = onSetOrchestratorConfig,
                 onSetAutoApproveEnabled = onSetAutoApproveEnabled,
                 onOpenConversationPicker = { showConversationPicker = true }
             )
@@ -445,11 +434,7 @@ private fun TopHeaderBar(
 @Composable
 private fun AgentStatusCard(
     session: AgentSession,
-    availableModels: List<String>,
     autoApproveEnabled: Boolean,
-    onSetModel: (String) -> Unit,
-    onSetReasoningEffort: (ReasoningEffort) -> Unit,
-    onSetOrchestratorConfig: (OrchestratorConfig, Boolean) -> Unit,
     onSetAutoApproveEnabled: (Boolean) -> Unit,
     onOpenConversationPicker: () -> Unit
 ) {
@@ -463,7 +448,6 @@ private fun AgentStatusCard(
         AgentStatus.ERROR -> DeckColors.StatusError
     }
 
-    var showModelSelector by remember { mutableStateOf(false) }
     val isOrchestratorActive = session.modelName.startsWith("Orchestrator", ignoreCase = true)
 
     Surface(
@@ -596,98 +580,77 @@ private fun AgentStatusCard(
                 }
             }
 
-            Row(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                color = DeckColors.SurfaceElevated,
+                shape = RoundedCornerShape(8.dp)
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showModelSelector = true },
-                        color = DeckColors.SurfaceElevated,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = session.modelName,
-                                    color = DeckColors.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (isOrchestratorActive) {
-                                    Text(
-                                        text = s.orchestratorSummary(
-                                            "${session.orchestratorConfig.plannerModel} (${session.orchestratorConfig.plannerEffort.label})",
-                                            "${session.orchestratorConfig.executorModel} (${session.orchestratorConfig.executorEffort.label})"
-                                        ),
-                                        color = DeckColors.AccentBlue,
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = DeckColors.TextSecondary,
-                                modifier = Modifier.size(16.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = DeckColors.AccentBlue,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = session.modelName,
+                            color = DeckColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isOrchestratorActive) {
+                            Text(
+                                text = s.orchestratorSummary(
+                                    "${session.orchestratorConfig.plannerModel} (${session.orchestratorConfig.plannerEffort.label})",
+                                    "${session.orchestratorConfig.executorModel} (${session.orchestratorConfig.executorEffort.label})"
+                                ),
+                                color = DeckColors.AccentBlue,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                }
-
-                if (!isOrchestratorActive) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ReasoningEffort.entries.forEach { effort ->
-                            val selected = effort == session.reasoningEffort
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onSetReasoningEffort(effort) },
-                                color = if (selected) DeckColors.AccentBlue else DeckColors.SurfaceElevated,
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = effort.label,
-                                    color = if (selected) Color.White else DeckColors.TextSecondary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
-                                )
-                            }
+                    if (!isOrchestratorActive) {
+                        Surface(
+                            color = DeckColors.AccentBlue.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(5.dp)
+                        ) {
+                            Text(
+                                text = session.reasoningEffort.label,
+                                color = DeckColors.AccentBlue,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
                         }
+                    }
+                    Surface(
+                        color = DeckColors.Surface,
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, DeckColors.BorderMuted)
+                    ) {
+                        Text(
+                            text = "IDE",
+                            color = DeckColors.TextSecondary,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
                     }
                 }
             }
         }
-    }
-
-    if (showModelSelector) {
-        ModelSelectorDialog(
-            currentModel = session.modelName,
-            currentEffort = session.reasoningEffort,
-            availableModels = availableModels,
-            orchestratorConfig = session.orchestratorConfig,
-            onSelectStandardModel = onSetModel,
-            onSelectEffort = onSetReasoningEffort,
-            onApplyOrchestratorConfig = onSetOrchestratorConfig,
-            onDismiss = { showModelSelector = false }
-        )
     }
 }
 
