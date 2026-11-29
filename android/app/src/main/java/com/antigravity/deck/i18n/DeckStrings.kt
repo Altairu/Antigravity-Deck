@@ -195,29 +195,6 @@ data class DeckStrings(
     val pairingInvalidEndpoint: String,
     val pairingConnectButton: String,
 
-    // スラッシュコマンド・モデル選択 (Orchestrator GUI)・選択式質問
-    val slashCommandsButtonDesc: String,
-    val slashCommandsTitle: String,
-    val slashCommandsSearchHint: String,
-    val slashCommandsEmpty: String,
-    val slashCategoryBuiltin: String,
-    val slashCategoryWorkflow: String,
-    val slashCategorySkill: String,
-    val slashCommandInsertDesc: String,
-    val slashCommandSendDesc: String,
-    val slashBuiltinDesc: (String) -> String,
-
-    val modelSelectorTitle: String,
-    val modelTabStandard: String,
-    val modelTabOrchestrator: String,
-    val modelEffortLabel: String,
-    val orchestratorPlannerLabel: String,
-    val orchestratorExecutorLabel: String,
-    val orchestratorPresetTitle: String,
-    val orchestratorPresetNeon: String,
-    val orchestratorPresetCarbon: String,
-    val orchestratorPresetArgon: String,
-    val orchestratorApplyButton: String,
     val orchestratorSummary: (String, String) -> String,
     val bannerOrchestratorApplied: (String, String) -> String,
 
@@ -231,9 +208,8 @@ data class DeckStrings(
     val bannerQuestionAnswered: String,
     val bannerQuestionDismissedToPc: String,
 
-    // コンテキスト使用トークン数と /compact 目安
+    // コンテキスト使用トークン数と圧縮目安
     val contextUsageLabel: String,
-    val contextCompactAction: String,
     val contextLevelHealthy: String,
     val contextLevelConsider: String,
     val contextLevelRecommended: String,
@@ -421,44 +397,6 @@ val JapaneseStrings = DeckStrings(
     pairingInvalidEndpoint = "接続先を認識できませんでした",
     pairingConnectButton = "接続する",
 
-    slashCommandsButtonDesc = "スラッシュコマンド一覧",
-    slashCommandsTitle = "スラッシュコマンド一覧",
-    slashCommandsSearchHint = "コマンドや説明を検索...",
-    slashCommandsEmpty = "一致するスラッシュコマンドがありません",
-    slashCategoryBuiltin = "標準",
-    slashCategoryWorkflow = "Workflow",
-    slashCategorySkill = "Skill",
-    slashCommandInsertDesc = "入力欄に挿入",
-    slashCommandSendDesc = "このまま送信",
-    slashBuiltinDesc = { cmd ->
-        when (cmd.lowercase()) {
-            "/plan" -> "コード変更前にコードベースを調査し、実装計画を作成する"
-            "/goal" -> "目標を達成するまで検証と修正を自律的にやり切る"
-            "/grill-me" -> "曖昧な要件を対話形式の質問で洗い出し仕様を固める"
-            "/boost" -> "複雑な設計やバグに対して深い推論と多角的検証を行う"
-            "/compact" -> "会話履歴とコンテキストを要約して圧縮する"
-            "/schedule" -> "タイマーや定期実行のスケジュールタスクを作成する"
-            "/browser" -> "ブラウザエージェントで Web ページの操作や調査を行う"
-            "/teamwork" -> "複数エージェントのチーム連携で大規模タスクを進める"
-            "/swarm" -> "共有ボード上で並列ワーカー群を起動して作業を分担する"
-            "/learn" -> "作業中の知見や修正方針をルールやスキルとして定着させる"
-            "/plugin" -> "プラグインの管理や新規プラグイン作成を行う"
-            "/automation" -> "定期実行のバックグラウンド自動化タスクを設計する"
-            else -> ""
-        }
-    },
-
-    modelSelectorTitle = "AI モデル設定",
-    modelTabStandard = "通常モデル",
-    modelTabOrchestrator = "Orchestrator",
-    modelEffortLabel = "推論の深さ",
-    orchestratorPlannerLabel = "Planner (設計と計画)",
-    orchestratorExecutorLabel = "Executor (実装と検証)",
-    orchestratorPresetTitle = "クイックプリセット",
-    orchestratorPresetNeon = "Neon + Hydrogen",
-    orchestratorPresetCarbon = "Carbon + Hydrogen",
-    orchestratorPresetArgon = "Argon + Hydrogen",
-    orchestratorApplyButton = "Orchestrator を適用",
     orchestratorSummary = { planner, executor -> "Plan: $planner -> Exec: $executor" },
     bannerOrchestratorApplied = { planner, executor -> "Orchestrator を適用しました ($planner -> $executor)" },
 
@@ -473,13 +411,12 @@ val JapaneseStrings = DeckStrings(
     bannerQuestionDismissedToPc = "PC 側での回答に切り替えました",
 
     contextUsageLabel = "コンテキスト",
-    contextCompactAction = "/compact",
     contextLevelHealthy = "余裕あり",
     contextLevelConsider = "圧縮検討",
     contextLevelRecommended = "圧縮推奨",
     contextCompactionCount = { count -> "圧縮 ${count}回" },
-    contextDialogTitle = "コンテキスト使用状況と /compact 目安",
-    contextDialogGuide = "使用率が 25% を超えて区切りがついたとき、または 45% 以上で応答が重くなったときに /compact で要約圧縮すると速度と精度が回復します。",
+    contextDialogTitle = "コンテキスト使用状況と圧縮目安",
+    contextDialogGuide = "使用率が 25% を超えて区切りがついたとき、または 45% 以上で応答が重くなったときは、PC 側のチャット欄で圧縮や新しい会話への切り替えを検討してください。",
     contextDetailCurrent = "現在のコンテキスト合計",
     contextDetailInput = "直近の新規入力",
     contextDetailCache = "キャッシュ読込",
@@ -642,44 +579,6 @@ val EnglishStrings = DeckStrings(
     pairingInvalidEndpoint = "Invalid connection endpoint",
     pairingConnectButton = "Connect",
 
-    slashCommandsButtonDesc = "Slash commands",
-    slashCommandsTitle = "Slash Commands",
-    slashCommandsSearchHint = "Search commands or descriptions...",
-    slashCommandsEmpty = "No matching slash commands",
-    slashCategoryBuiltin = "Built-in",
-    slashCategoryWorkflow = "Workflow",
-    slashCategorySkill = "Skill",
-    slashCommandInsertDesc = "Insert into input",
-    slashCommandSendDesc = "Send immediately",
-    slashBuiltinDesc = { cmd ->
-        when (cmd.lowercase()) {
-            "/plan" -> "Investigate the codebase and produce a structured plan before editing"
-            "/goal" -> "Persistently iterate and verify until the target goal is achieved"
-            "/grill-me" -> "Ask targeted follow-up questions to resolve ambiguities before planning"
-            "/boost" -> "Invoke deep multi-perspective reasoning for complex bugs or architecture"
-            "/compact" -> "Summarize and compact conversation history to free up context"
-            "/schedule" -> "Create a delayed timer or recurring scheduled background task"
-            "/browser" -> "Drive the browser agent for web research or interactive UI testing"
-            "/teamwork" -> "Coordinate multiple autonomous agents across large multi-step projects"
-            "/swarm" -> "Spawn parallel workers on a shared board for sharded tasks"
-            "/learn" -> "Persist lessons and corrections as reusable rules or skills"
-            "/plugin" -> "Manage installed plugins or author a new plugin bundle"
-            "/automation" -> "Design a recurring scheduled automation workflow"
-            else -> ""
-        }
-    },
-
-    modelSelectorTitle = "AI Model Settings",
-    modelTabStandard = "Standard",
-    modelTabOrchestrator = "Orchestrator",
-    modelEffortLabel = "Reasoning Effort",
-    orchestratorPlannerLabel = "Planner (Planning)",
-    orchestratorExecutorLabel = "Executor (Execution)",
-    orchestratorPresetTitle = "Quick Presets",
-    orchestratorPresetNeon = "Neon + Hydrogen",
-    orchestratorPresetCarbon = "Carbon + Hydrogen",
-    orchestratorPresetArgon = "Argon + Hydrogen",
-    orchestratorApplyButton = "Apply Orchestrator",
     orchestratorSummary = { planner, executor -> "Plan: $planner -> Exec: $executor" },
     bannerOrchestratorApplied = { planner, executor -> "Applied Orchestrator ($planner -> $executor)" },
 
@@ -694,13 +593,12 @@ val EnglishStrings = DeckStrings(
     bannerQuestionDismissedToPc = "Handed question back to PC",
 
     contextUsageLabel = "Context",
-    contextCompactAction = "/compact",
     contextLevelHealthy = "Healthy",
     contextLevelConsider = "Consider",
     contextLevelRecommended = "Compact",
     contextCompactionCount = { count -> "${count}x compacted" },
-    contextDialogTitle = "Context Usage & /compact Guide",
-    contextDialogGuide = "Consider running /compact after finishing a milestone past 25% usage, or when usage reaches 45%+ and responses slow down.",
+    contextDialogTitle = "Context Usage & Compaction Guide",
+    contextDialogGuide = "Consider compacting or starting a new session on PC after finishing a milestone past 25% usage, or when usage reaches 45%+ and responses slow down.",
     contextDetailCurrent = "Current context total",
     contextDetailInput = "Latest fresh input",
     contextDetailCache = "Cache read",

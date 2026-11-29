@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+* Remove the slash command picker, `/` input suggestions, and mobile `/compact` trigger buttons from the Android app while keeping read-only context token usage and compaction threshold indicators
+
 ## 0.5.0
 
 * Track per-conversation context token usage (`context_usage` and `conversations[].context_tokens`) from Antigravity transcript logs (`PLANNER_RESPONSE` and `CHECKPOINT`)

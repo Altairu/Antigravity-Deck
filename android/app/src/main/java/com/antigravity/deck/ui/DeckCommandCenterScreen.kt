@@ -164,7 +164,6 @@ fun DeckCommandCenterScreen(
 
     var textPromptDraft by remember { mutableStateOf("") }
     var showConversationPicker by remember { mutableStateOf(false) }
-    var showSlashCommandDialog by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -222,8 +221,7 @@ fun DeckCommandCenterScreen(
                 session = uiState.session,
                 autoApproveEnabled = uiState.autoApproveEnabled,
                 onSetAutoApproveEnabled = onSetAutoApproveEnabled,
-                onOpenConversationPicker = { showConversationPicker = true },
-                onSendCompact = { onSendPrompt("/compact") }
+                onOpenConversationPicker = { showConversationPicker = true }
             )
 
             ResponsePanel(
@@ -247,24 +245,9 @@ fun DeckCommandCenterScreen(
                 )
             }
 
-            if (textPromptDraft.startsWith("/") && !textPromptDraft.contains(' ')) {
-                SlashCommandInlineSuggestions(
-                    query = textPromptDraft,
-                    commands = uiState.session.slashCommands,
-                    onInsertCommand = { item ->
-                        textPromptDraft = if (item.expectsArgs) "${item.command} " else item.command
-                    },
-                    onSendCommand = { item ->
-                        onSendPrompt(item.command)
-                        textPromptDraft = ""
-                    }
-                )
-            }
-
             PromptInputBar(
                 draft = textPromptDraft,
                 onDraftChange = { textPromptDraft = it },
-                onOpenSlashCommands = { showSlashCommandDialog = true },
                 onSendPrompt = {
                     val trimmed = textPromptDraft.trim()
                     if (trimmed.isNotEmpty()) {
@@ -321,20 +304,6 @@ fun DeckCommandCenterScreen(
                 onSelectConversation(item.id, item.title)
             },
             onDismiss = { showConversationPicker = false }
-        )
-    }
-
-    if (showSlashCommandDialog) {
-        SlashCommandBrowserDialog(
-            commands = uiState.session.slashCommands,
-            onInsertCommand = { item ->
-                textPromptDraft = if (item.expectsArgs) "${item.command} " else item.command
-            },
-            onSendCommand = { item ->
-                onSendPrompt(item.command)
-                textPromptDraft = ""
-            },
-            onDismiss = { showSlashCommandDialog = false }
         )
     }
 }
@@ -439,8 +408,7 @@ private fun AgentStatusCard(
     session: AgentSession,
     autoApproveEnabled: Boolean,
     onSetAutoApproveEnabled: (Boolean) -> Unit,
-    onOpenConversationPicker: () -> Unit,
-    onSendCompact: () -> Unit
+    onOpenConversationPicker: () -> Unit
 ) {
     val s = LocalDeckStrings.current
     val statusColor = when (session.status) {
@@ -656,10 +624,7 @@ private fun AgentStatusCard(
             }
 
             session.contextUsage?.let { usage ->
-                ContextUsageMeter(
-                    usage = usage,
-                    onSendCompact = onSendCompact
-                )
+                ContextUsageMeter(usage = usage)
             }
         }
     }
@@ -685,8 +650,7 @@ internal fun formatTokenCount(tokens: Int): String {
 
 @Composable
 private fun ContextUsageMeter(
-    usage: ContextUsage,
-    onSendCompact: () -> Unit
+    usage: ContextUsage
 ) {
     val s = LocalDeckStrings.current
     var showDetailDialog by remember { mutableStateOf(false) }
@@ -732,25 +696,6 @@ private fun ContextUsageMeter(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
-            if (usage.usageRatio >= 0.25f) {
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onSendCompact),
-                    color = DeckColors.AccentBlue.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, DeckColors.AccentBlue.copy(alpha = 0.45f))
-                ) {
-                    Text(
-                        text = s.contextCompactAction,
-                        color = DeckColors.AccentBlue,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
         }
 
         LinearProgressIndicator(
@@ -768,10 +713,6 @@ private fun ContextUsageMeter(
         ContextUsageDetailDialog(
             usage = usage,
             meterColor = meterColor,
-            onSendCompact = {
-                showDetailDialog = false
-                onSendCompact()
-            },
             onDismiss = { showDetailDialog = false }
         )
     }
@@ -781,7 +722,6 @@ private fun ContextUsageMeter(
 private fun ContextUsageDetailDialog(
     usage: ContextUsage,
     meterColor: Color,
-    onSendCompact: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = LocalDeckStrings.current
@@ -843,19 +783,8 @@ private fun ContextUsageDetailDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = onSendCompact,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = DeckColors.AccentBlue,
-                    contentColor = Color.White
-                )
-            ) {
-                Text(text = s.contextCompactAction, fontFamily = FontFamily.Monospace)
-            }
-        },
-        dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = s.closeButton, color = DeckColors.TextSecondary)
+                Text(text = s.closeButton, color = DeckColors.AccentBlue, fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -1400,7 +1329,6 @@ private fun ApprovalActionRow(
 private fun PromptInputBar(
     draft: String,
     onDraftChange: (String) -> Unit,
-    onOpenSlashCommands: () -> Unit,
     onSendPrompt: () -> Unit,
     speechState: SpeechUiState,
     hasAudioPermission: Boolean,
@@ -1427,26 +1355,6 @@ private fun PromptInputBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Surface(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onOpenSlashCommands),
-            color = DeckColors.Surface,
-            shape = CircleShape,
-            border = BorderStroke(1.dp, DeckColors.BorderMuted)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = "/",
-                    color = DeckColors.AccentBlue,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
         OutlinedTextField(
             value = draft,
             onValueChange = onDraftChange,
