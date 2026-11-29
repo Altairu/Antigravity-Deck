@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+* Hide the standard reasoning effort chips (`LOW` / `MED` / `HIGH` / `XHIGH`) next to the model selector when an Orchestrator mode is active, and display Planner/Executor efforts in the summary line
+
 ## 0.4.0
 
 * Add slash command picker and inline `/` suggestions with descriptions for built-in commands, workspace `.agents/workflows`, and `.agents/skills`

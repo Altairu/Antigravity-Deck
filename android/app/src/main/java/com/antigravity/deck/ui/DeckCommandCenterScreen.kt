@@ -627,8 +627,8 @@ private fun AgentStatusCard(
                                 if (isOrchestratorActive) {
                                     Text(
                                         text = s.orchestratorSummary(
-                                            session.orchestratorConfig.plannerModel,
-                                            session.orchestratorConfig.executorModel
+                                            "${session.orchestratorConfig.plannerModel} (${session.orchestratorConfig.plannerEffort.label})",
+                                            "${session.orchestratorConfig.executorModel} (${session.orchestratorConfig.executorEffort.label})"
                                         ),
                                         color = DeckColors.AccentBlue,
                                         fontSize = 9.5.sp,
@@ -648,26 +648,28 @@ private fun AgentStatusCard(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ReasoningEffort.entries.forEach { effort ->
-                        val selected = effort == session.reasoningEffort
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onSetReasoningEffort(effort) },
-                            color = if (selected) DeckColors.AccentBlue else DeckColors.SurfaceElevated,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = effort.label,
-                                color = if (selected) Color.White else DeckColors.TextSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
-                            )
+                if (!isOrchestratorActive) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReasoningEffort.entries.forEach { effort ->
+                            val selected = effort == session.reasoningEffort
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onSetReasoningEffort(effort) },
+                                color = if (selected) DeckColors.AccentBlue else DeckColors.SurfaceElevated,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = effort.label,
+                                    color = if (selected) Color.White else DeckColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
                 }
