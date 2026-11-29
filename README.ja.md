@@ -15,6 +15,7 @@ PC 側で動く VS Code 互換拡張機能と Android アプリを WebSocket で
 * 自動承認モードと Antigravity Turbo 連動: スマホ側の自動承認モードをオンにすると承認画面や通知を出さずに自動許可でき、PC 側の Antigravity IDE が Turbo モードになっている場合も自動で読み取って承認待ちをスキップします
 * 通知とアプリ言語の設定: 承認待ち通知、承認通知へのプレビュー表示、会話終了通知、エラー通知、バイブレーションに加えて、アプリ内の表示言語を System / 日本語 / English から切り替えられます
 * IDE のモデルと推論レベルの同期表示: Antigravity IDE 側で選択中のモデル (`Gemini 4 Neon` / `Gemini 4 Carbon` / `Gemini 4 Hydrogen` / `Gemini 4 Argon` / `Gemini 3.8 Flash` / `Claude Opus 5.5` / `Claude Sonnet 5.5` / `GPT-OSS 120B` / `Orchestrator`) や推論レベル (`LOW` / `MED` / `HIGH` / `XHIGH`) をスマホ画面へリアルタイムに読み取り専用で表示します
+* コンテキスト使用トークン数表示と `/compact` 目安: 会話ごとのコンテキスト使用量と上限比率をプログレスバーで表示し、25% と 45% の閾値に応じた色分け目安とワンタップ `/compact` 実行や内訳ダイアログを提供します
 * バックグラウンド常駐: フォアグラウンドサービスとして接続を維持するため、画面を閉じていても状態通知や承認待ちの受け取りが可能です
 * 自動アップデート: PC 拡張機能は Visual Studio Marketplace / Open VSX Registry / GitHub Releases、Android アプリは GitHub Releases からのアプリ内アップデートに対応しています
 

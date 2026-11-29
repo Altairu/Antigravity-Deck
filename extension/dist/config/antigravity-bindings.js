@@ -2,6 +2,7 @@
 // Antigravity固有の内部コマンドID、Lifecycle Hooksイベント、および承認プレビュー変換のマッピング定義
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.APPROVAL_REQUIRED_TOOLS = exports.HOOK_EVENT_STATUS_MAP = exports.ANTIGRAVITY_COMMAND_BINDINGS = exports.DEFAULT_AVAILABLE_MODELS = exports.DEFAULT_ORCHESTRATOR_CONFIG = exports.DEFAULT_MODEL = void 0;
+exports.resolveModelContextLimit = resolveModelContextLimit;
 exports.parseAntigravityModelId = parseAntigravityModelId;
 exports.resolveAntigravityModelId = resolveAntigravityModelId;
 exports.resolveOrchestratorPresetModelName = resolveOrchestratorPresetModelName;
@@ -11,6 +12,17 @@ exports.formatQuestionAnswerForAgent = formatQuestionAnswerForAgent;
 exports.normalizeReasoningEffort = normalizeReasoningEffort;
 exports.buildApprovalPreview = buildApprovalPreview;
 exports.resolveHookTransition = resolveHookTransition;
+// モデル名からコンテキストウィンドウ上限の目安トークン数を解決する
+function resolveModelContextLimit(modelName) {
+    const lower = (modelName || "").toLowerCase();
+    if (lower.includes("claude")) {
+        return 200000;
+    }
+    if (lower.includes("gpt-oss")) {
+        return 128000;
+    }
+    return 1000000;
+}
 // 既定のAIモデル表示名
 exports.DEFAULT_MODEL = "Gemini 4 Hydrogen";
 // Orchestratorモードの既定構成

@@ -61,7 +61,19 @@ data class ConversationSummary(
     val title: String,
     val updatedAt: String? = null,
     val messageCount: Int = 0,
-    val artifactCount: Int = 0
+    val artifactCount: Int = 0,
+    val contextTokens: Int? = null
+)
+
+// 会話セッションのコンテキスト使用トークン数情報
+data class ContextUsage(
+    val contextTokens: Int,
+    val inputTokens: Int = 0,
+    val cacheReadTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val contextLimit: Int = 1_000_000,
+    val usageRatio: Float = 0f,
+    val compactionCount: Int = 0
 )
 
 // 会話内で生成されたMarkdownアーティファクト
@@ -139,7 +151,8 @@ data class AgentSession(
     val antigravityTurbo: Boolean = false,
     val orchestratorConfig: OrchestratorConfig = OrchestratorConfig(),
     val pendingQuestion: PendingQuestion? = null,
-    val slashCommands: List<SlashCommandItem> = emptyList()
+    val slashCommands: List<SlashCommandItem> = emptyList(),
+    val contextUsage: ContextUsage? = null
 ) {
     companion object {
         const val DEFAULT_MODEL = "Gemini 4 Hydrogen"
@@ -343,6 +356,7 @@ object ProtocolCodec {
         val orchestratorConfig = parseOrchestratorConfig(obj.optJSONObject("orchestrator_config"))
         val pendingQuestion = parsePendingQuestion(obj.optJSONObject("pending_question"))
         val slashCommands = parseSlashCommands(obj.optJSONArray("slash_commands"))
+        val contextUsage = parseContextUsage(obj.optJSONObject("context_usage"))
         return AgentSession(
             title = title,
             status = status,
@@ -359,7 +373,27 @@ object ProtocolCodec {
             antigravityTurbo = antigravityTurbo,
             orchestratorConfig = orchestratorConfig,
             pendingQuestion = pendingQuestion,
-            slashCommands = slashCommands
+            slashCommands = slashCommands,
+            contextUsage = contextUsage
+        )
+    }
+
+    private fun parseContextUsage(obj: JSONObject?): ContextUsage? {
+        if (obj == null) return null
+        if (!obj.has("context_tokens")) return null
+        val contextTokens = obj.optInt("context_tokens", -1)
+        if (contextTokens < 0) return null
+        val contextLimit = obj.optInt("context_limit", 1_000_000).coerceAtLeast(1)
+        val rawRatio = obj.optDouble("usage_ratio", contextTokens.toDouble() / contextLimit.toDouble())
+        val usageRatio = rawRatio.toFloat().coerceIn(0f, 1f)
+        return ContextUsage(
+            contextTokens = contextTokens,
+            inputTokens = obj.optInt("input_tokens", 0).coerceAtLeast(0),
+            cacheReadTokens = obj.optInt("cache_read_tokens", 0).coerceAtLeast(0),
+            outputTokens = obj.optInt("output_tokens", 0).coerceAtLeast(0),
+            contextLimit = contextLimit,
+            usageRatio = usageRatio,
+            compactionCount = obj.optInt("compaction_count", 0).coerceAtLeast(0)
         )
     }
 
@@ -447,13 +481,19 @@ object ProtocolCodec {
                 } else {
                     item.optString("updated_at").takeIf { it.isNotBlank() }
                 }
+                val contextTokens = if (item.isNull("context_tokens") || !item.has("context_tokens")) {
+                    null
+                } else {
+                    item.optInt("context_tokens", -1).takeIf { it >= 0 }
+                }
                 add(
                     ConversationSummary(
                         id = id,
                         title = title,
                         updatedAt = updatedAt,
                         messageCount = item.optInt("message_count", 0).coerceAtLeast(0),
-                        artifactCount = item.optInt("artifact_count", 0).coerceAtLeast(0)
+                        artifactCount = item.optInt("artifact_count", 0).coerceAtLeast(0),
+                        contextTokens = contextTokens
                     )
                 )
             }

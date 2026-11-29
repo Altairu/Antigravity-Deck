@@ -229,7 +229,22 @@ data class DeckStrings(
     val questionDismissToPcButton: String,
     val questionSubmitButton: String,
     val bannerQuestionAnswered: String,
-    val bannerQuestionDismissedToPc: String
+    val bannerQuestionDismissedToPc: String,
+
+    // コンテキスト使用トークン数と /compact 目安
+    val contextUsageLabel: String,
+    val contextCompactAction: String,
+    val contextLevelHealthy: String,
+    val contextLevelConsider: String,
+    val contextLevelRecommended: String,
+    val contextCompactionCount: (Int) -> String,
+    val contextDialogTitle: String,
+    val contextDialogGuide: String,
+    val contextDetailCurrent: String,
+    val contextDetailInput: String,
+    val contextDetailCache: String,
+    val contextDetailOutput: String,
+    val contextDetailCompactions: String
 ) {
     fun statusLabel(status: AgentStatus): String {
         return when (status) {
@@ -455,7 +470,21 @@ val JapaneseStrings = DeckStrings(
     questionDismissToPcButton = "PCで回答",
     questionSubmitButton = "回答を送信",
     bannerQuestionAnswered = "質問の回答を送信しました",
-    bannerQuestionDismissedToPc = "PC 側での回答に切り替えました"
+    bannerQuestionDismissedToPc = "PC 側での回答に切り替えました",
+
+    contextUsageLabel = "コンテキスト",
+    contextCompactAction = "/compact",
+    contextLevelHealthy = "余裕あり",
+    contextLevelConsider = "圧縮検討",
+    contextLevelRecommended = "圧縮推奨",
+    contextCompactionCount = { count -> "圧縮 ${count}回" },
+    contextDialogTitle = "コンテキスト使用状況と /compact 目安",
+    contextDialogGuide = "使用率が 25% を超えて区切りがついたとき、または 45% 以上で応答が重くなったときに /compact で要約圧縮すると速度と精度が回復します。",
+    contextDetailCurrent = "現在のコンテキスト合計",
+    contextDetailInput = "直近の新規入力",
+    contextDetailCache = "キャッシュ読込",
+    contextDetailOutput = "直近の出力",
+    contextDetailCompactions = "この会話での圧縮回数"
 )
 
 val EnglishStrings = DeckStrings(
@@ -662,7 +691,21 @@ val EnglishStrings = DeckStrings(
     questionDismissToPcButton = "Answer on PC",
     questionSubmitButton = "Submit Answer",
     bannerQuestionAnswered = "Submitted answer to agent",
-    bannerQuestionDismissedToPc = "Handed question back to PC"
+    bannerQuestionDismissedToPc = "Handed question back to PC",
+
+    contextUsageLabel = "Context",
+    contextCompactAction = "/compact",
+    contextLevelHealthy = "Healthy",
+    contextLevelConsider = "Consider",
+    contextLevelRecommended = "Compact",
+    contextCompactionCount = { count -> "${count}x compacted" },
+    contextDialogTitle = "Context Usage & /compact Guide",
+    contextDialogGuide = "Consider running /compact after finishing a milestone past 25% usage, or when usage reaches 45%+ and responses slow down.",
+    contextDetailCurrent = "Current context total",
+    contextDetailInput = "Latest fresh input",
+    contextDetailCache = "Cache read",
+    contextDetailOutput = "Latest output",
+    contextDetailCompactions = "Compactions in session"
 )
 
 object DeckI18n {

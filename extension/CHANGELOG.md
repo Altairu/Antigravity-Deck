@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+* Track per-conversation context token usage (`context_usage` and `conversations[].context_tokens`) from Antigravity transcript logs (`PLANNER_RESPONSE` and `CHECKPOINT`)
+* Show context usage progress bar, `/compact` recommendation thresholds (25%+ consider, 45%+ compact), one-tap `/compact` action, and detailed token breakdown dialog in the Android app
+
 ## 0.4.2
 
 * Change the Android model status bar to a read-only display synced with the active Antigravity IDE model and reasoning effort

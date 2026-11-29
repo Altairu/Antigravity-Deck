@@ -13,6 +13,7 @@ import { hasWorkspaceHooks, setupWorkspaceHooks } from "../dist/hooks/workspace-
 import {
   listConversations,
   readConversationArtifacts,
+  readConversationContextUsage,
   readConversationHistory
 } from "../dist/state/transcript-reader.js";
 import { compareSemver, parseLatestVsixRelease } from "../dist/updater/github-release.js";
@@ -700,6 +701,81 @@ async function run() {
     );
     const askDecision2 = await askPromise2;
     assert.equal(askDecision2.decision, "allow");
+
+    // 14. コンテキスト使用トークン数の算出・モデル別上限・CHECKPOINT圧縮後のリセットと state_sync 配信
+    const convCtxDir = path.join(tempBrainRoot, "conv-ctx");
+    const convCtxLogsDir = path.join(convCtxDir, ".system_generated", "logs");
+    await fs.mkdir(convCtxLogsDir, { recursive: true });
+    await fs.writeFile(
+      path.join(convCtxLogsDir, "transcript.jsonl"),
+      [
+        JSON.stringify({
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          model: "gemini-4-neon-high",
+          input_tokens: 20000,
+          cache_read_tokens: 280000,
+          output_tokens: 500,
+          created_at: "2026-11-29T12:00:00Z"
+        }),
+        JSON.stringify({
+          source: "SYSTEM",
+          type: "CHECKPOINT",
+          input_tokens: 300000,
+          cache_read_tokens: 0,
+          output_tokens: 18000,
+          created_at: "2026-11-29T12:01:00Z"
+        }),
+        JSON.stringify({
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          model: "claude-sonnet-5-5-medium",
+          input_tokens: 5000,
+          cache_read_tokens: 95000,
+          output_tokens: 400,
+          created_at: "2026-11-29T12:02:00Z"
+        })
+      ].join("\n"),
+      "utf8"
+    );
+
+    const claudeUsage = await readConversationContextUsage("conv-ctx", tempBrainRoot);
+    assert.equal(claudeUsage?.context_tokens, 100000);
+    assert.equal(claudeUsage?.context_limit, 200000);
+    assert.equal(claudeUsage?.usage_ratio, 0.5);
+    assert.equal(claudeUsage?.compaction_count, 1);
+
+    // CHECKPOINT 直後の状態では output_tokens が圧縮後のコンテキストサイズになること
+    const convCpDir = path.join(tempBrainRoot, "conv-cp");
+    const convCpLogsDir = path.join(convCpDir, ".system_generated", "logs");
+    await fs.mkdir(convCpLogsDir, { recursive: true });
+    await fs.writeFile(
+      path.join(convCpLogsDir, "transcript.jsonl"),
+      JSON.stringify({
+        source: "SYSTEM",
+        type: "CHECKPOINT",
+        input_tokens: 450000,
+        cache_read_tokens: 0,
+        output_tokens: 24000,
+        created_at: "2026-11-29T12:05:00Z"
+      }),
+      "utf8"
+    );
+    const cpUsage = await readConversationContextUsage("conv-cp", tempBrainRoot, "Gemini 4 Neon");
+    assert.equal(cpUsage?.context_tokens, 24000);
+    assert.equal(cpUsage?.context_limit, 1000000);
+    assert.equal(cpUsage?.compaction_count, 1);
+
+    autoWs.send(JSON.stringify({ type: "select_conversation", conversation_id: "conv-ctx" }));
+    await new Promise((r) => setTimeout(r, 120));
+    const ctxSync = [...autoWsMessages]
+      .reverse()
+      .find((m) => m.type === "state_sync" && m.conversation_id === "conv-ctx");
+    assert.equal(ctxSync?.context_usage?.context_tokens, 100000);
+    assert.equal(ctxSync?.context_usage?.context_limit, 200000);
+    assert.ok(
+      ctxSync?.conversations?.some((c) => c.id === "conv-ctx" && c.context_tokens === 100000)
+    );
 
     autoWs.close();
     console.log("EXTENSION_INTEGRATION_TEST_OK");

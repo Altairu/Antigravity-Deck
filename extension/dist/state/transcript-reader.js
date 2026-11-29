@@ -8,6 +8,8 @@ exports.cleanUserInputContent = cleanUserInputContent;
 exports.extractConversationHistoryFromJsonl = extractConversationHistoryFromJsonl;
 exports.findLatestConversationId = findLatestConversationId;
 exports.readLatestAgentResponse = readLatestAgentResponse;
+exports.extractContextUsageFromJsonl = extractContextUsageFromJsonl;
+exports.readConversationContextUsage = readConversationContextUsage;
 exports.readConversationHistory = readConversationHistory;
 exports.extractTranscriptArtifactsFromJsonl = extractTranscriptArtifactsFromJsonl;
 exports.extractPendingQuestionFromJsonl = extractPendingQuestionFromJsonl;
@@ -184,6 +186,89 @@ async function readLatestAgentResponse(conversationId, brainRootDir) {
         }
         catch {
             // ファイルが存在しない場合は次の候補を試す
+        }
+    }
+    return null;
+}
+// トランスクリプト JSONL から最新のコンテキスト使用トークン数と圧縮回数を算出する
+function extractContextUsageFromJsonl(rawText, fallbackModelName) {
+    const lines = rawText.split(/\r?\n/);
+    let compactionCount = 0;
+    let latestEntry = null;
+    const toNonNegativeInt = (value) => {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+            return null;
+        }
+        return Math.floor(value);
+    };
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) {
+            continue;
+        }
+        let entry;
+        try {
+            entry = JSON.parse(line);
+        }
+        catch {
+            continue;
+        }
+        if (entry.type === "CHECKPOINT") {
+            compactionCount += 1;
+        }
+        if (entry.type !== "PLANNER_RESPONSE" && entry.type !== "CHECKPOINT") {
+            continue;
+        }
+        const input = toNonNegativeInt(entry.input_tokens);
+        const cache = toNonNegativeInt(entry.cache_read_tokens);
+        const output = toNonNegativeInt(entry.output_tokens);
+        if (input === null && cache === null && output === null) {
+            continue;
+        }
+        latestEntry = {
+            type: entry.type,
+            model: typeof entry.model === "string" && entry.model.trim() ? entry.model.trim() : undefined,
+            inputTokens: input ?? 0,
+            cacheReadTokens: cache ?? 0,
+            outputTokens: output ?? 0
+        };
+    }
+    if (!latestEntry) {
+        return null;
+    }
+    // CHECKPOINT 直後は output_tokens が圧縮後のコンテキストサイズ、通常ターンは input + cache_read が総コンテキスト量になる
+    const contextTokens = latestEntry.type === "CHECKPOINT"
+        ? latestEntry.outputTokens
+        : latestEntry.inputTokens + latestEntry.cacheReadTokens;
+    const contextLimit = (0, antigravity_bindings_1.resolveModelContextLimit)(latestEntry.model || fallbackModelName);
+    const usageRatio = Math.min(1, Math.max(0, Number((contextTokens / contextLimit).toFixed(4))));
+    return {
+        context_tokens: contextTokens,
+        input_tokens: latestEntry.inputTokens,
+        cache_read_tokens: latestEntry.cacheReadTokens,
+        output_tokens: latestEntry.outputTokens,
+        context_limit: contextLimit,
+        usage_ratio: usageRatio,
+        compaction_count: compactionCount
+    };
+}
+// 会話IDに対応するトランスクリプトログからコンテキスト使用トークン数を取得する
+async function readConversationContextUsage(conversationId, brainRootDir, fallbackModelName) {
+    const resolvedId = isSafeConversationId(conversationId)
+        ? conversationId
+        : await findLatestConversationId(brainRootDir);
+    if (!isSafeConversationId(resolvedId)) {
+        return null;
+    }
+    const rootDir = resolveBrainRoot(brainRootDir);
+    const logsDir = node_path_1.default.join(rootDir, resolvedId, ".system_generated", "logs");
+    for (const fileName of ["transcript_full.jsonl", "transcript.jsonl"]) {
+        try {
+            const raw = await node_fs_1.promises.readFile(node_path_1.default.join(logsDir, fileName), "utf8");
+            return extractContextUsageFromJsonl(raw, fallbackModelName);
+        }
+        catch {
+            // 次の候補を試す
         }
     }
     return null;
@@ -652,6 +737,7 @@ async function listConversations(brainRootDir, maxSessions = 20) {
         let messageCount = 0;
         let derivedTitle = "";
         let derivedArtifactCount = 0;
+        let contextTokens;
         const directMdLower = new Set(candidate.mdFileNames.map((n) => n.toLowerCase()));
         if (candidate.transcriptPath) {
             try {
@@ -664,6 +750,10 @@ async function listConversations(brainRootDir, maxSessions = 20) {
                 }
                 const derived = extractTranscriptArtifactsFromJsonl(rawTranscript);
                 derivedArtifactCount = derived.filter((item) => !directMdLower.has(item.name.toLowerCase())).length;
+                const usage = extractContextUsageFromJsonl(rawTranscript);
+                if (usage) {
+                    contextTokens = usage.context_tokens;
+                }
             }
             catch {
                 // トランスクリプト読み取り失敗時はフォールバックタイトルを使う
@@ -693,7 +783,8 @@ async function listConversations(brainRootDir, maxSessions = 20) {
                 ? { updated_at: new Date(candidate.latestMtimeMs).toISOString() }
                 : {}),
             message_count: messageCount,
-            artifact_count: candidate.mdFileNames.length + derivedArtifactCount + scratchFiles.length
+            artifact_count: candidate.mdFileNames.length + derivedArtifactCount + scratchFiles.length,
+            ...(contextTokens !== undefined ? { context_tokens: contextTokens } : {})
         });
     }
     return summaries;

@@ -285,7 +285,7 @@ class DeckWebSocketServer {
                     return;
                 }
                 this.sessionStore.setConversationId(targetId);
-                const { history, latestResponse, artifacts, conversations } = await this.loadConversationSnapshot(targetId);
+                const { history, latestResponse, artifacts, conversations, contextUsage } = await this.loadConversationSnapshot(targetId);
                 const summary = conversations.find((c) => c.id === targetId);
                 const lastUserText = [...history].reverse().find((m) => m.role === "user")?.content;
                 const lastAssistantText = [...history].reverse().find((m) => m.role === "assistant")?.content || null;
@@ -299,7 +299,8 @@ class DeckWebSocketServer {
                     last_response: latestResponse || lastAssistantText,
                     messages: history,
                     artifacts,
-                    conversations
+                    conversations,
+                    context_usage: contextUsage
                 });
                 this.onLog(`会話セッションを切り替えました: ${targetId}`);
                 break;
@@ -396,26 +397,33 @@ class DeckWebSocketServer {
             orchestrator_config: session.orchestrator_config,
             pending_question: session.pending_question,
             slash_commands: session.slash_commands,
+            context_usage: session.context_usage,
             updated_at: session.updated_at
         };
     }
     async loadConversationSnapshot(conversationId) {
-        const [history, latestResponse, artifacts, conversations, pendingQuestion] = await Promise.all([
+        const fallbackModel = this.sessionStore.getState().model_name;
+        const [history, latestResponse, artifacts, conversations, pendingQuestion, contextUsage] = await Promise.all([
             (0, transcript_reader_1.readConversationHistory)(conversationId, this.brainRootDir),
             (0, transcript_reader_1.readLatestAgentResponse)(conversationId, this.brainRootDir),
             (0, transcript_reader_1.readConversationArtifacts)(conversationId, this.brainRootDir),
             (0, transcript_reader_1.listConversations)(this.brainRootDir),
-            (0, transcript_reader_1.readPendingQuestion)(conversationId, this.brainRootDir)
+            (0, transcript_reader_1.readPendingQuestion)(conversationId, this.brainRootDir),
+            (0, transcript_reader_1.readConversationContextUsage)(conversationId, this.brainRootDir, fallbackModel)
         ]);
-        return { history, latestResponse, artifacts, conversations, pendingQuestion };
+        return { history, latestResponse, artifacts, conversations, pendingQuestion, contextUsage };
     }
     async sendStateSync(ws) {
         try {
-            const [turboEnabled, slashCommands, orchestratorConfig] = await Promise.all([
+            const currentConvId = this.sessionStore.getConversationId();
+            const [turboEnabled, slashCommands, orchestratorConfig, contextUsage] = await Promise.all([
                 this.isAntigravityTurboEnabled().catch(() => false),
                 this.loadSlashCommands ? this.loadSlashCommands().catch(() => null) : Promise.resolve(null),
                 this.readOrchestratorConfig
                     ? this.readOrchestratorConfig().catch(() => null)
+                    : Promise.resolve(null),
+                currentConvId
+                    ? (0, transcript_reader_1.readConversationContextUsage)(currentConvId, this.brainRootDir, this.sessionStore.getState().model_name).catch(() => null)
                     : Promise.resolve(null)
             ]);
             this.sessionStore.setAntigravityTurbo(turboEnabled);
@@ -425,13 +433,19 @@ class DeckWebSocketServer {
             if (orchestratorConfig) {
                 this.sessionStore.setOrchestratorConfig(orchestratorConfig, false);
             }
+            if (contextUsage) {
+                this.sessionStore.updateState({ context_usage: contextUsage });
+            }
         }
         catch {
             // 読み取りに失敗した場合は既存の状態をそのまま配信する
         }
         const state = this.sessionStore.getState();
         this.sendJson(ws, this.buildStateSyncPayload(state));
-        if (state.messages.length === 0 || state.conversations.length === 0 || state.artifacts.length === 0) {
+        if (state.messages.length === 0 ||
+            state.conversations.length === 0 ||
+            state.artifacts.length === 0 ||
+            state.context_usage === null) {
             this.hydrateHistoryIfEmpty();
         }
     }
@@ -445,12 +459,17 @@ class DeckWebSocketServer {
             try {
                 const resolvedId = this.sessionStore.getConversationId() ||
                     (await (0, transcript_reader_1.findLatestConversationId)(this.brainRootDir));
-                const { history, latestResponse, artifacts, conversations } = await this.loadConversationSnapshot(resolvedId);
+                const { history, latestResponse, artifacts, conversations, contextUsage } = await this.loadConversationSnapshot(resolvedId);
                 const current = this.sessionStore.getState();
-                if (current.messages.length > 0 && current.conversations.length > 0) {
+                if (current.messages.length > 0 &&
+                    current.conversations.length > 0 &&
+                    (current.context_usage !== null || contextUsage === null)) {
                     return;
                 }
-                if (history.length === 0 && artifacts.length === 0 && conversations.length === 0) {
+                if (history.length === 0 &&
+                    artifacts.length === 0 &&
+                    conversations.length === 0 &&
+                    !contextUsage) {
                     return;
                 }
                 if (resolvedId) {
@@ -467,7 +486,8 @@ class DeckWebSocketServer {
                     ...(current.artifacts.length === 0 && artifacts.length > 0 ? { artifacts } : {}),
                     ...(current.conversations.length === 0 && conversations.length > 0
                         ? { conversations }
-                        : {})
+                        : {}),
+                    ...(current.context_usage === null && contextUsage ? { context_usage: contextUsage } : {})
                 });
             }
             catch {

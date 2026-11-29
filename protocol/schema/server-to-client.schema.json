@@ -147,6 +147,17 @@
           },
           "description": "入力補完や一覧表示に使うスラッシュコマンド一覧"
         },
+        "context_usage": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/contextUsage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "現在の会話セッションのコンテキスト使用トークン数と上限の目安"
+        },
         "updated_at": {
           "type": "string",
           "format": "date-time",
@@ -256,6 +267,50 @@
         }
       }
     },
+    "contextUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "context_tokens",
+        "input_tokens",
+        "cache_read_tokens",
+        "output_tokens",
+        "context_limit",
+        "usage_ratio",
+        "compaction_count"
+      ],
+      "properties": {
+        "context_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cache_read_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "context_limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "usage_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "compaction_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "conversationMessage": {
       "type": "object",
       "additionalProperties": false,
@@ -303,6 +358,10 @@
           "minimum": 0
         },
         "artifact_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "context_tokens": {
           "type": "integer",
           "minimum": 0
         }

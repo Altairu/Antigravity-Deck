@@ -92,6 +92,7 @@ import com.antigravity.deck.i18n.LocalDeckStrings
 import com.antigravity.deck.model.AgentSession
 import com.antigravity.deck.model.AgentStatus
 import com.antigravity.deck.model.ArtifactDocument
+import com.antigravity.deck.model.ContextUsage
 import com.antigravity.deck.model.ConversationMessage
 import com.antigravity.deck.model.ConversationSummary
 import com.antigravity.deck.model.MessageRole
@@ -101,6 +102,7 @@ import com.antigravity.deck.network.ConnectionStatus
 import com.antigravity.deck.ui.theme.AppThemeMode
 import com.antigravity.deck.ui.theme.DeckColors
 import java.time.ZoneId
+import java.util.Locale
 
 @Composable
 fun DeckCommandCenterScreen(
@@ -220,7 +222,8 @@ fun DeckCommandCenterScreen(
                 session = uiState.session,
                 autoApproveEnabled = uiState.autoApproveEnabled,
                 onSetAutoApproveEnabled = onSetAutoApproveEnabled,
-                onOpenConversationPicker = { showConversationPicker = true }
+                onOpenConversationPicker = { showConversationPicker = true },
+                onSendCompact = { onSendPrompt("/compact") }
             )
 
             ResponsePanel(
@@ -436,7 +439,8 @@ private fun AgentStatusCard(
     session: AgentSession,
     autoApproveEnabled: Boolean,
     onSetAutoApproveEnabled: (Boolean) -> Unit,
-    onOpenConversationPicker: () -> Unit
+    onOpenConversationPicker: () -> Unit,
+    onSendCompact: () -> Unit
 ) {
     val s = LocalDeckStrings.current
     val statusColor = when (session.status) {
@@ -650,7 +654,227 @@ private fun AgentStatusCard(
                     }
                 }
             }
+
+            session.contextUsage?.let { usage ->
+                ContextUsageMeter(
+                    usage = usage,
+                    onSendCompact = onSendCompact
+                )
+            }
         }
+    }
+}
+
+/**
+ * トークン数を K / M 単位の読みやすい短縮表記へ整形する。
+ */
+internal fun formatTokenCount(tokens: Int): String {
+    return when {
+        tokens >= 1_000_000 -> {
+            val millions = tokens / 1_000_000.0
+            if (millions % 1.0 == 0.0) {
+                "${millions.toInt()}M"
+            } else {
+                String.format(Locale.US, "%.1fM", millions)
+            }
+        }
+        tokens >= 1_000 -> String.format(Locale.US, "%.1fK", tokens / 1_000.0)
+        else -> tokens.toString()
+    }
+}
+
+@Composable
+private fun ContextUsageMeter(
+    usage: ContextUsage,
+    onSendCompact: () -> Unit
+) {
+    val s = LocalDeckStrings.current
+    var showDetailDialog by remember { mutableStateOf(false) }
+
+    val (meterColor, levelLabel) = when {
+        usage.usageRatio >= 0.45f -> DeckColors.StatusError to s.contextLevelRecommended
+        usage.usageRatio >= 0.25f -> DeckColors.StatusApproval to s.contextLevelConsider
+        else -> DeckColors.StatusDone to s.contextLevelHealthy
+    }
+    val percent = (usage.usageRatio * 100f).toInt().coerceIn(0, 100)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { showDetailDialog = true }
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "${s.contextUsageLabel} ${formatTokenCount(usage.contextTokens)} / ${formatTokenCount(usage.contextLimit)} ($percent%)",
+                color = DeckColors.TextSecondary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                color = meterColor.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(5.dp)
+            ) {
+                Text(
+                    text = levelLabel,
+                    color = meterColor,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            if (usage.usageRatio >= 0.25f) {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onSendCompact),
+                    color = DeckColors.AccentBlue.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, DeckColors.AccentBlue.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = s.contextCompactAction,
+                        color = DeckColors.AccentBlue,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        LinearProgressIndicator(
+            progress = { usage.usageRatio.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp)),
+            color = meterColor,
+            trackColor = DeckColors.SurfaceElevated
+        )
+    }
+
+    if (showDetailDialog) {
+        ContextUsageDetailDialog(
+            usage = usage,
+            meterColor = meterColor,
+            onSendCompact = {
+                showDetailDialog = false
+                onSendCompact()
+            },
+            onDismiss = { showDetailDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ContextUsageDetailDialog(
+    usage: ContextUsage,
+    meterColor: Color,
+    onSendCompact: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalDeckStrings.current
+    val percent = (usage.usageRatio * 100f).toInt().coerceIn(0, 100)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DeckColors.Surface,
+        titleContentColor = DeckColors.TextPrimary,
+        textContentColor = DeckColors.TextPrimary,
+        title = {
+            Text(
+                text = s.contextDialogTitle,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LinearProgressIndicator(
+                    progress = { usage.usageRatio.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = meterColor,
+                    trackColor = DeckColors.SurfaceElevated
+                )
+                ContextDetailRow(
+                    label = s.contextDetailCurrent,
+                    value = "${formatTokenCount(usage.contextTokens)} / ${formatTokenCount(usage.contextLimit)} ($percent%)"
+                )
+                ContextDetailRow(
+                    label = s.contextDetailInput,
+                    value = formatTokenCount(usage.inputTokens)
+                )
+                ContextDetailRow(
+                    label = s.contextDetailCache,
+                    value = formatTokenCount(usage.cacheReadTokens)
+                )
+                ContextDetailRow(
+                    label = s.contextDetailOutput,
+                    value = formatTokenCount(usage.outputTokens)
+                )
+                ContextDetailRow(
+                    label = s.contextDetailCompactions,
+                    value = s.contextCompactionCount(usage.compactionCount)
+                )
+                HorizontalDivider(color = DeckColors.BorderMuted)
+                Text(
+                    text = s.contextDialogGuide,
+                    color = DeckColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSendCompact,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = DeckColors.AccentBlue,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(text = s.contextCompactAction, fontFamily = FontFamily.Monospace)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = s.closeButton, color = DeckColors.TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ContextDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, color = DeckColors.TextSecondary, fontSize = 12.sp)
+        Text(
+            text = value,
+            color = DeckColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -1717,11 +1941,17 @@ private fun ConversationPickerDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
+                                    val metaBase = s.conversationMeta(
+                                        item.messageCount,
+                                        item.artifactCount
+                                    )
+                                    val metaText = if (item.contextTokens != null) {
+                                        "$metaBase / ${formatTokenCount(item.contextTokens)}"
+                                    } else {
+                                        metaBase
+                                    }
                                     Text(
-                                        text = s.conversationMeta(
-                                            item.messageCount,
-                                            item.artifactCount
-                                        ),
+                                        text = metaText,
                                         color = DeckColors.TextSecondary,
                                         fontSize = 11.sp
                                     )

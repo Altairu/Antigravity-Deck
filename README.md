@@ -15,6 +15,7 @@ It connects a VS Code-compatible extension on your PC to an Android app over Web
 * Auto-Approve & Antigravity Turbo Detection: Toggle mobile auto-approve mode to bypass approval prompts and notifications, or let the extension automatically detect Antigravity IDE Turbo mode (`Eager`) and allow tool calls without prompting
 * Notification & Language Settings: Toggle notifications and vibration per event (approval requests, preview details, task completion, errors) and switch app language between System, Japanese, and English
 * IDE Model & Reasoning Effort Sync: Mirrors the active Antigravity IDE model (`Gemini 4 Neon`, `Gemini 4 Carbon`, `Gemini 4 Hydrogen`, `Gemini 4 Argon`, `Gemini 3.8 Flash`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `GPT-OSS 120B`, or `Orchestrator` with Planner/Executor info) and reasoning effort level (`LOW` / `MED` / `HIGH` / `XHIGH`) as read-only status on your phone
+* Context Token Usage & `/compact` Guide: Displays per-conversation context token usage against model limits with color-coded `/compact` guidance, token breakdown details, and a one-tap `/compact` button
 * Background Connection: Runs as a foreground service so you still receive status updates and approval prompts with the screen off
 * Built-in Updates: Supports updates via Visual Studio Marketplace / Open VSX Registry / GitHub Releases for the PC extension and in-app updates from GitHub Releases for the Android app
 

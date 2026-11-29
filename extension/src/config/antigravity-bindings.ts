@@ -44,6 +44,28 @@ export interface SlashCommandItem {
   expects_args?: boolean;
 }
 
+export interface ContextUsage {
+  context_tokens: number;
+  input_tokens: number;
+  cache_read_tokens: number;
+  output_tokens: number;
+  context_limit: number;
+  usage_ratio: number;
+  compaction_count: number;
+}
+
+// モデル名からコンテキストウィンドウ上限の目安トークン数を解決する
+export function resolveModelContextLimit(modelName?: string): number {
+  const lower = (modelName || "").toLowerCase();
+  if (lower.includes("claude")) {
+    return 200000;
+  }
+  if (lower.includes("gpt-oss")) {
+    return 128000;
+  }
+  return 1000000;
+}
+
 export interface AntigravityHookPayload {
   hookEventName?: string;
   conversationId?: string;

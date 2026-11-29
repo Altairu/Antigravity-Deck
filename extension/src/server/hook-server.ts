@@ -13,6 +13,7 @@ import {
   ConversationMessage,
   listConversations,
   readConversationArtifacts,
+  readConversationContextUsage,
   readConversationHistory,
   readLatestAgentResponse
 } from "../state/transcript-reader";
@@ -142,10 +143,12 @@ export class DeckHookServer {
 
       const transition = resolveHookTransition(payload);
       const eventName = payload.hookEventName || "";
-      const [history, artifacts, conversations, antigravityTurbo] = await Promise.all([
+      const effectiveModelForLimit = transition.modelName || this.sessionStore.getState().model_name;
+      const [history, artifacts, conversations, contextUsage, antigravityTurbo] = await Promise.all([
         this.loadHistoryWithLastUserInput(payload.conversationId, payload.lastUserInput),
         readConversationArtifacts(payload.conversationId, this.brainRootDir),
         listConversations(this.brainRootDir),
+        readConversationContextUsage(payload.conversationId, this.brainRootDir, effectiveModelForLimit),
         eventName === "PreToolUse"
           ? this.isAntigravityTurboEnabled().catch(() => false)
           : Promise.resolve(this.sessionStore.getState().antigravity_turbo)
@@ -163,6 +166,7 @@ export class DeckHookServer {
             ...(history.length > 0 ? { messages: history } : {}),
             ...(payload.conversationId ? { conversation_id: payload.conversationId } : {}),
             artifacts,
+            ...(contextUsage ? { context_usage: contextUsage } : {}),
             ...(conversations.length > 0 ? { conversations } : {})
           });
           const pendingQuestion: PendingQuestion = {
@@ -198,6 +202,7 @@ export class DeckHookServer {
           ...(history.length > 0 ? { messages: history } : {}),
           ...(payload.conversationId ? { conversation_id: payload.conversationId } : {}),
           artifacts,
+          ...(contextUsage ? { context_usage: contextUsage } : {}),
           ...(conversations.length > 0 ? { conversations } : {})
         });
         const preview = transition.approvalPreview || "ツール実行の承認待ち";
@@ -234,6 +239,7 @@ export class DeckHookServer {
         ...(history.length > 0 ? { messages: history } : {}),
         ...(payload.conversationId ? { conversation_id: payload.conversationId } : {}),
         artifacts,
+        ...(contextUsage ? { context_usage: contextUsage } : {}),
         ...(conversations.length > 0 ? { conversations } : {}),
         status: effectiveStatus,
         approval_preview: effectiveApprovalPreview,
@@ -313,8 +319,13 @@ export class DeckHookServer {
           readLatestAgentResponse(conversationId, this.brainRootDir),
           readConversationHistory(conversationId, this.brainRootDir),
           readConversationArtifacts(conversationId, this.brainRootDir),
-          listConversations(this.brainRootDir)
-        ]).then(([refreshedResponse, refreshedHistory, refreshedArtifacts, refreshedConversations]) => {
+          listConversations(this.brainRootDir),
+          readConversationContextUsage(
+            conversationId,
+            this.brainRootDir,
+            this.sessionStore.getState().model_name
+          )
+        ]).then(([refreshedResponse, refreshedHistory, refreshedArtifacts, refreshedConversations, refreshedContextUsage]) => {
           const current = this.sessionStore.getState();
           if (current.status !== expectedStatus) {
             return;
@@ -329,13 +340,17 @@ export class DeckHookServer {
           const conversationsChanged =
             refreshedConversations.length > 0 &&
             JSON.stringify(current.conversations) !== JSON.stringify(refreshedConversations);
+          const contextChanged =
+            Boolean(refreshedContextUsage) &&
+            JSON.stringify(current.context_usage) !== JSON.stringify(refreshedContextUsage);
 
-          if (responseChanged || historyChanged || artifactsChanged || conversationsChanged) {
+          if (responseChanged || historyChanged || artifactsChanged || conversationsChanged || contextChanged) {
             this.sessionStore.updateState({
               ...(responseChanged && refreshedResponse ? { last_response: refreshedResponse } : {}),
               ...(historyChanged ? { messages: refreshedHistory } : {}),
               ...(artifactsChanged ? { artifacts: refreshedArtifacts } : {}),
-              ...(conversationsChanged ? { conversations: refreshedConversations } : {})
+              ...(conversationsChanged ? { conversations: refreshedConversations } : {}),
+              ...(contextChanged && refreshedContextUsage ? { context_usage: refreshedContextUsage } : {})
             });
           }
         });

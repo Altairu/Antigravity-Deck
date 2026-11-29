@@ -32,6 +32,7 @@ class SessionStore extends node_events_1.EventEmitter {
             orchestrator_config: { ...antigravity_bindings_1.DEFAULT_ORCHESTRATOR_CONFIG },
             pending_question: null,
             slash_commands: [...slash_commands_1.BUILTIN_SLASH_COMMANDS],
+            context_usage: null,
             updated_at: new Date().toISOString()
         };
     }

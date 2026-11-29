@@ -3,6 +3,7 @@
 import { EventEmitter } from "node:events";
 import {
   AgentStatus,
+  ContextUsage,
   DEFAULT_AVAILABLE_MODELS,
   DEFAULT_MODEL,
   DEFAULT_ORCHESTRATOR_CONFIG,
@@ -40,6 +41,7 @@ export interface AgentSession {
   orchestrator_config: OrchestratorConfig;
   pending_question: PendingQuestion | null;
   slash_commands: SlashCommandItem[];
+  context_usage: ContextUsage | null;
   updated_at: string;
 }
 
@@ -82,6 +84,7 @@ export class SessionStore extends EventEmitter {
       orchestrator_config: { ...DEFAULT_ORCHESTRATOR_CONFIG },
       pending_question: null,
       slash_commands: [...BUILTIN_SLASH_COMMANDS],
+      context_usage: null,
       updated_at: new Date().toISOString()
     };
   }

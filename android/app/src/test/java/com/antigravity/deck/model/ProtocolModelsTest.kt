@@ -322,4 +322,50 @@ class ProtocolModelsTest {
         assertEquals(false, answerCmd.getBoolean("dismiss_to_pc"))
         assertEquals(1, answerCmd.getJSONArray("answers").length())
     }
+
+    @Test
+    fun decodeStateSync_parsesContextUsageAndConversationTokens() {
+        val raw = """
+            {
+              "type": "state_sync",
+              "timestamp": "2026-11-29T14:00:00.000Z",
+              "title": "コンテキスト計測",
+              "status": "done",
+              "approval_preview": null,
+              "reasoning_effort": "high",
+              "model_name": "Gemini 4 Neon",
+              "conversations": [
+                {
+                  "id": "conv-ctx",
+                  "title": "会話1",
+                  "message_count": 6,
+                  "artifact_count": 1,
+                  "context_tokens": 285000
+                }
+              ],
+              "context_usage": {
+                "context_tokens": 285000,
+                "input_tokens": 15000,
+                "cache_read_tokens": 270000,
+                "output_tokens": 640,
+                "context_limit": 1000000,
+                "usage_ratio": 0.285,
+                "compaction_count": 2
+              }
+            }
+        """.trimIndent()
+
+        val event = ProtocolCodec.decodeServerEvent(raw) as? ServerEvent.StateSync
+        assertNotNull(event)
+        val usage = event!!.session.contextUsage
+        assertNotNull(usage)
+        assertEquals(285000, usage!!.contextTokens)
+        assertEquals(15000, usage.inputTokens)
+        assertEquals(270000, usage.cacheReadTokens)
+        assertEquals(640, usage.outputTokens)
+        assertEquals(1000000, usage.contextLimit)
+        assertEquals(0.285f, usage.usageRatio, 0.0001f)
+        assertEquals(2, usage.compactionCount)
+        assertEquals(285000, event.session.conversations[0].contextTokens)
+    }
 }
