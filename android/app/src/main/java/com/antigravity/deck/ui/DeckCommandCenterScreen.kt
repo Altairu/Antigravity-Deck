@@ -15,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -49,6 +52,8 @@ import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,6 +82,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -173,12 +180,16 @@ fun DeckCommandCenterScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            TopHeaderBar(
+            CompactSessionHeader(
                 connectionStatus = uiState.connectionStatus,
                 hasAvailableUpdate = uiState.updateState.availableUpdate != null,
+                session = uiState.session,
+                autoApproveEnabled = uiState.autoApproveEnabled,
+                onSetAutoApproveEnabled = onSetAutoApproveEnabled,
+                onOpenConversationPicker = { showConversationPicker = true },
                 onConnectUsbPreset = onConnectUsbPreset,
                 onOpenPairingSheet = onOpenPairingSheet,
                 onOpenSettings = onOpenNotificationSettings
@@ -197,7 +208,7 @@ fun DeckCommandCenterScreen(
                     border = BorderStroke(1.dp, DeckColors.StatusApproval.copy(alpha = 0.4f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -205,24 +216,17 @@ fun DeckCommandCenterScreen(
                             imageVector = Icons.Rounded.NotificationsOff,
                             contentDescription = s.notificationPermissionDesc,
                             tint = DeckColors.StatusApproval,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = s.notificationPermissionPrompt,
                             color = DeckColors.StatusApproval,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
             }
-
-            AgentStatusCard(
-                session = uiState.session,
-                autoApproveEnabled = uiState.autoApproveEnabled,
-                onSetAutoApproveEnabled = onSetAutoApproveEnabled,
-                onOpenConversationPicker = { showConversationPicker = true }
-            )
 
             ResponsePanel(
                 session = uiState.session,
@@ -308,109 +312,27 @@ fun DeckCommandCenterScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TopHeaderBar(
+private fun CompactSessionHeader(
     connectionStatus: ConnectionStatus,
     hasAvailableUpdate: Boolean,
+    session: AgentSession,
+    autoApproveEnabled: Boolean,
+    onSetAutoApproveEnabled: (Boolean) -> Unit,
+    onOpenConversationPicker: () -> Unit,
     onConnectUsbPreset: () -> Unit,
     onOpenPairingSheet: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val s = LocalDeckStrings.current
-    val (dotColor, statusText) = when (connectionStatus) {
+    val (dotColor, connStatusText) = when (connectionStatus) {
         is ConnectionStatus.Connected -> DeckColors.StatusDone to connectionStatus.endpoint.label
         ConnectionStatus.Connecting -> DeckColors.StatusThinking to s.connConnecting
         is ConnectionStatus.Reconnecting -> DeckColors.StatusApproval to "${s.connReconnectingPrefix} (${connectionStatus.attempt})"
         ConnectionStatus.Disconnected -> DeckColors.StatusError to s.connDisconnected
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(9.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Antigravity Deck",
-                color = DeckColors.TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = statusText,
-                color = DeckColors.TextSecondary,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = onConnectUsbPreset,
-            modifier = Modifier.size(38.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Usb,
-                contentDescription = "USB",
-                tint = DeckColors.TextSecondary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        IconButton(
-            onClick = onOpenPairingSheet,
-            modifier = Modifier.size(38.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.QrCodeScanner,
-                contentDescription = "QR",
-                tint = DeckColors.TextSecondary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        Box {
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = s.settingsButtonDesc,
-                    tint = DeckColors.TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            if (hasAvailableUpdate) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(DeckColors.AccentBlue)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AgentStatusCard(
-    session: AgentSession,
-    autoApproveEnabled: Boolean,
-    onSetAutoApproveEnabled: (Boolean) -> Unit,
-    onOpenConversationPicker: () -> Unit
-) {
-    val s = LocalDeckStrings.current
     val statusColor = when (session.status) {
         AgentStatus.IDLE -> DeckColors.StatusIdle
         AgentStatus.THINKING -> DeckColors.StatusThinking
@@ -421,212 +343,288 @@ private fun AgentStatusCard(
     }
 
     val isOrchestratorActive = session.modelName.startsWith("Orchestrator", ignoreCase = true)
+    val isConnected = connectionStatus is ConnectionStatus.Connected
+    val isImeVisible = WindowInsets.isImeVisible
 
-    Surface(
+    var menuExpanded by remember { mutableStateOf(false) }
+    var showContextDetailDialog by remember { mutableStateOf(false) }
+
+    val contextMeter = session.contextUsage?.let { usage ->
+        val meterColor = when {
+            usage.usageRatio >= 0.45f -> DeckColors.StatusError
+            usage.usageRatio >= 0.25f -> DeckColors.StatusApproval
+            else -> DeckColors.StatusDone
+        }
+        val percent = (usage.usageRatio * 100f).toInt().coerceIn(0, 100)
+        Triple(usage, meterColor, percent)
+    }
+
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        color = DeckColors.Surface,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, DeckColors.BorderMuted)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .height(36.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+                    .semantics { contentDescription = connStatusText }
+            )
+
+            Surface(
+                color = statusColor.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(5.dp)
             ) {
-                Surface(
-                    color = statusColor.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(6.dp)
+                Text(
+                    text = s.statusLabel(session.status),
+                    color = statusColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            Text(
+                text = session.title,
+                color = DeckColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            Box {
+                IconButton(
+                    onClick = onOpenConversationPicker,
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    Text(
-                        text = s.statusLabel(session.status),
-                        color = statusColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.Forum,
+                        contentDescription = s.conversationSwitchButton,
+                        tint = DeckColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                Text(
-                    text = session.title,
-                    color = DeckColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (session.antigravityTurbo) {
-                    Surface(
-                        color = DeckColors.StatusDone.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bolt,
-                                contentDescription = s.turboModeBadge,
-                                tint = DeckColors.StatusDone,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = s.turboModeBadge,
-                                color = DeckColors.StatusDone,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSetAutoApproveEnabled(!autoApproveEnabled) },
-                    color = if (autoApproveEnabled) {
-                        DeckColors.AccentBlue.copy(alpha = 0.18f)
-                    } else {
-                        DeckColors.SurfaceElevated
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    border = if (autoApproveEnabled) {
-                        BorderStroke(1.dp, DeckColors.AccentBlue.copy(alpha = 0.5f))
-                    } else {
-                        null
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = s.autoApproveChipLabel,
-                            tint = if (autoApproveEnabled) DeckColors.AccentBlue else DeckColors.TextSecondary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = s.autoApproveChipLabel,
-                            color = if (autoApproveEnabled) DeckColors.AccentBlue else DeckColors.TextSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenConversationPicker),
-                    color = DeckColors.SurfaceElevated,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Forum,
-                            contentDescription = s.conversationSwitchButton,
-                            tint = DeckColors.TextSecondary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = if (session.conversations.isNotEmpty()) {
-                                "${s.conversationSwitchButton} (${session.conversations.size})"
-                            } else {
-                                s.conversationSwitchButton
-                            },
-                            color = DeckColors.TextSecondary,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                if (session.conversations.isNotEmpty()) {
+                    Text(
+                        text = session.conversations.size.toString(),
+                        color = DeckColors.AccentBlue,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 2.dp, end = 2.dp)
+                    )
                 }
             }
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = DeckColors.SurfaceElevated,
-                shape = RoundedCornerShape(8.dp)
+            IconButton(
+                onClick = { onSetAutoApproveEnabled(!autoApproveEnabled) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = s.autoApproveChipLabel,
+                    tint = if (autoApproveEnabled) DeckColors.AccentBlue else DeckColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = s.settingsButtonDesc,
+                        tint = DeckColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                if (hasAvailableUpdate) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 5.dp, end = 5.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(DeckColors.AccentBlue)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(s.menuConnectUsb) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Usb,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onConnectUsbPreset()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(s.menuPairQr) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCodeScanner,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenPairingSheet()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(s.settingsButtonDesc)
+                                if (hasAvailableUpdate) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(DeckColors.AccentBlue)
+                                    )
+                                }
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenSettings()
+                        }
+                    )
+                }
+            }
+        }
+
+        if (!isImeVisible) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .then(
+                        if (contextMeter != null) {
+                            Modifier.clickable { showContextDetailDialog = true }
+                        } else {
+                            Modifier
+                        }
+                    ),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .height(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = DeckColors.AccentBlue,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
+                    if (!isConnected) {
                         Text(
-                            text = session.modelName,
-                            color = DeckColors.TextPrimary,
-                            fontSize = 12.sp,
+                            text = connStatusText,
+                            color = dotColor,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        if (isOrchestratorActive) {
-                            Text(
-                                text = s.orchestratorSummary(
-                                    "${session.orchestratorConfig.plannerModel} (${session.orchestratorConfig.plannerEffort.label})",
-                                    "${session.orchestratorConfig.executorModel} (${session.orchestratorConfig.executorEffort.label})"
-                                ),
-                                color = DeckColors.AccentBlue,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = DeckColors.AccentBlue,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        val modelText = if (isOrchestratorActive) {
+                            s.orchestratorSummary(
+                                "${session.orchestratorConfig.plannerModel} (${session.orchestratorConfig.plannerEffort.label})",
+                                "${session.orchestratorConfig.executorModel} (${session.orchestratorConfig.executorEffort.label})"
                             )
+                        } else {
+                            "${session.modelName} · ${session.reasoningEffort.label}"
                         }
-                    }
-                    if (!isOrchestratorActive) {
-                        Surface(
-                            color = DeckColors.AccentBlue.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(5.dp)
-                        ) {
-                            Text(
-                                text = session.reasoningEffort.label,
-                                color = DeckColors.AccentBlue,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Surface(
-                        color = DeckColors.Surface,
-                        shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.dp, DeckColors.BorderMuted)
-                    ) {
                         Text(
-                            text = "IDE",
+                            text = modelText,
                             color = DeckColors.TextSecondary,
-                            fontSize = 9.5.sp,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (session.antigravityTurbo) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = s.turboModeBadge,
+                                tint = DeckColors.StatusDone,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+
+                    if (contextMeter != null) {
+                        val (usage, meterColor, percent) = contextMeter
+                        Text(
+                            text = "${formatTokenCount(usage.contextTokens)}/${formatTokenCount(usage.contextLimit)} $percent%",
+                            color = meterColor,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            maxLines = 1
                         )
                     }
                 }
-            }
 
-            session.contextUsage?.let { usage ->
-                ContextUsageMeter(usage = usage)
+                if (contextMeter != null) {
+                    val (usage, meterColor, _) = contextMeter
+                    LinearProgressIndicator(
+                        progress = { usage.usageRatio.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp)),
+                        color = meterColor,
+                        trackColor = DeckColors.SurfaceElevated
+                    )
+                }
             }
         }
+    }
+
+    if (showContextDetailDialog && contextMeter != null) {
+        val (usage, meterColor, _) = contextMeter
+        ContextUsageDetailDialog(
+            usage = usage,
+            meterColor = meterColor,
+            onDismiss = { showContextDetailDialog = false }
+        )
     }
 }
 
@@ -648,75 +646,6 @@ internal fun formatTokenCount(tokens: Int): String {
     }
 }
 
-@Composable
-private fun ContextUsageMeter(
-    usage: ContextUsage
-) {
-    val s = LocalDeckStrings.current
-    var showDetailDialog by remember { mutableStateOf(false) }
-
-    val (meterColor, levelLabel) = when {
-        usage.usageRatio >= 0.45f -> DeckColors.StatusError to s.contextLevelRecommended
-        usage.usageRatio >= 0.25f -> DeckColors.StatusApproval to s.contextLevelConsider
-        else -> DeckColors.StatusDone to s.contextLevelHealthy
-    }
-    val percent = (usage.usageRatio * 100f).toInt().coerceIn(0, 100)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { showDetailDialog = true }
-            .padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = "${s.contextUsageLabel} ${formatTokenCount(usage.contextTokens)} / ${formatTokenCount(usage.contextLimit)} ($percent%)",
-                color = DeckColors.TextSecondary,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Surface(
-                color = meterColor.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(5.dp)
-            ) {
-                Text(
-                    text = levelLabel,
-                    color = meterColor,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
-        }
-
-        LinearProgressIndicator(
-            progress = { usage.usageRatio.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = meterColor,
-            trackColor = DeckColors.SurfaceElevated
-        )
-    }
-
-    if (showDetailDialog) {
-        ContextUsageDetailDialog(
-            usage = usage,
-            meterColor = meterColor,
-            onDismiss = { showDetailDialog = false }
-        )
-    }
-}
 
 @Composable
 private fun ContextUsageDetailDialog(
@@ -876,7 +805,7 @@ private fun ConversationMessageCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = if (isUser) 18.dp else 0.dp),
+            .padding(start = if (isUser) 14.dp else 0.dp),
         color = cardColor,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, borderColor)
@@ -884,7 +813,7 @@ private fun ConversationMessageCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 9.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
@@ -1024,29 +953,33 @@ private fun ResponsePanel(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = headerTitle,
-                    color = when {
-                        activeTab == ResponseTab.QUESTION -> DeckColors.StatusQuestion
-                        activeTab == ResponseTab.APPROVAL && isWaiting -> DeckColors.StatusApproval
-                        else -> DeckColors.TextSecondary
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                )
+                if (activeTab == ResponseTab.APPROVAL || activeTab == ResponseTab.QUESTION) {
+                    Text(
+                        text = headerTitle,
+                        color = when {
+                            activeTab == ResponseTab.QUESTION -> DeckColors.StatusQuestion
+                            activeTab == ResponseTab.APPROVAL && isWaiting -> DeckColors.StatusApproval
+                            else -> DeckColors.TextSecondary
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
 
                 PanelTabSelector(
                     options = tabOptions,

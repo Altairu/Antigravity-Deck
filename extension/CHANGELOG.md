@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+* Compact mobile header: merged status/connection bar into a slim 2-line header, overflow menu for USB/QR/Settings, auto-hide details while keyboard is open, more space for conversation history
+
 ## 0.5.1
 
 * Remove the slash command picker, `/` input suggestions, and mobile `/compact` trigger buttons from the Android app while keeping read-only context token usage and compaction threshold indicators
